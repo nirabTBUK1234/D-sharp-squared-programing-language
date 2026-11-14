@@ -6,6 +6,53 @@ Release history for D#².
 Each release lists the language changes and the notes that matter for users.
 """
 
+## v1.7.0 — 2026-11-14
+
+"""
+Value conversions between every built-in type.
+"""
+
+### Language
+
+"""
+
+- `str(x)` and its aliases `text` / `Text` convert any value to Text using its
+  display form. `str()` returns `""`.
+- `int(x)` / `Int` accepts Int, Float (truncated toward zero), Bool, and whole
+  number Text. `float(x)` / `Float` accepts Int, Float, Bool, and numeric Text.
+- `bool(x)` / `Bool` applies Python-style truthiness to every value: `0`, `0.0`,
+  `""`, empty collections, empty matrices, and `None` are false; structs are
+  true.
+- `set(x)` / `hashSet` / `Set` expands one iterable argument (list, hashset,
+  hashmap keys, matrix row names, or text characters) and treats multiple
+  arguments as individual items.
+- `dict(x)` / `hashMap` / `Dict` builds a hashmap from a hashmap, matrix,
+  struct fields, or a list of `[key, value]` pairs.
+- `matrix(x)` / `Matrix` / `mat` / `matrex` builds a matrix from a matrix, a
+  nested hashmap `{row: {cell: value}}`, a struct, or a list of
+  `[row, cells]` pairs.
+- `matrix(...)` and `mat(...)` calls are now parsed; `mat{...}` literals still
+  work exactly as before.
+- Calling a conversion with no argument produces the empty value for its type.
+- Impossible conversions raise errors that name the source and target, such as
+  `cannot convert text "abc" to Int` or `cannot convert list to Float`.
+
+"""
+
+### Notes
+
+"""
+
+- Conversions are explicit builtins; there are no implicit coercions in
+  arithmetic, comparisons, or conditions.
+- `int` rejects non-finite floats and values outside the 64-bit signed range.
+- `dict()` and `matrix()` take at most one argument.
+- `set` remains compatible with its earlier item-list form, so `set(1, 2)`
+  still creates a hashset of two items while `set("ab")` now expands to
+  characters.
+
+"""
+
 ## v1.6.0 — 2026-11-07
 
 """
