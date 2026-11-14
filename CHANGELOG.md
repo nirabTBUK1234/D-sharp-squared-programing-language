@@ -36,6 +36,10 @@ Value conversions between every built-in type.
 - Calling a conversion with no argument produces the empty value for its type.
 - Impossible conversions raise errors that name the source and target, such as
   `cannot convert text "abc" to Int` or `cannot convert list to Float`.
+- A function whose body ends with `if`/`elif`/`else` now returns the final bare
+  expression of the selected branch, so `abs`-style functions no longer fall
+  through to `None`.
+- `=<` and `=>` are accepted as aliases for `<=` and `>=`.
 
 """
 
