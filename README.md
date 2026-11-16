@@ -860,6 +860,51 @@ alignment specifiers such as `{:>5}` are rejected with an error.
 
 """
 
+### Files
+
+"""
+
+`file(path)` creates a `File` object for a path written as Text:
+
+```text
+f = file("notes.txt")
+f.create()
+f.write("hello")
+f.append(" world")
+
+print(f.read())       # hello world
+print(f.size())       # 11
+print(f.exists())     # True
+
+f.copy("backup.txt")  # returns the number of bytes copied
+f.rename("renamed.txt")
+f.delete()
+```
+
+| Method | Effect |
+|---|---|
+| `f.read()` | Return the whole file as Text |
+| `f.write(data)` | Create or replace the file with Text `data` |
+| `f.append(data)` | Append Text `data`, creating the file if needed |
+| `f.delete()` | Remove the file |
+| `f.copy(dest)` | Copy to `dest`; returns the copied byte count as Int |
+| `f.rename(new)` | Rename the file and update the object's path |
+| `f.exists()` | Return `True` or `False` |
+| `f.create()` | Create or truncate the file |
+| `f.size()` | Return the file size in bytes as Int |
+
+- Paths must be Text; `file(1)` is an error.
+- `write`, `append`, and `copy` data/destinations must be Text.
+- Failures name the operation and path, for example
+  `file.read() failed for 'missing.txt': No such file or directory`.
+- `rename` updates the receiver when it is a plain variable, so
+  `f.rename("new.txt")` then `f.read()` reads the new path. Other file
+  operations do not need write-back.
+- As with struct methods, a renamed temporary such as
+  `file("a.txt").rename("b.txt")` renames the file but the temporary is gone.
+
+"""
+
 ## Migrating from the earlier Rust-like syntax
 
 """
@@ -964,11 +1009,13 @@ of `DONE` or `TODO` on every entry. Progress:
 - Done: explicit conversions between values: `int`, `float`, `bool`, `str`,
   `list`, `set`, `dict`, and `matrix` (with `Int`, `Float`, `Bool`, `Text`,
   `hashSet`, `hashMap`, `Matrix`, and related aliases).
+- Done: file objects from `file(path)` with `read`, `write`, `append`, `delete`,
+  `copy`, `rename`, `exists`, `create`, and `size`.
 - Next: `match`/enums, closures/lexical scoping, namespaced modules, then
   `try`/`except`/`raise`.
-- Built-in methods: only `console.*` (plus `print`/`input`) is implemented; the
-  `file`, `data`, `collections`, `query`, `matrex`, `time`, `math`, `game`, and
-  `system` groups are not wired up yet.
+- Built-in methods: `console.*` and `file.*` (plus `print`/`input`) are
+  implemented; the `data`, `collections`, `query`, `matrex`, `time`, `math`,
+  `game`, and `system` groups are not wired up yet.
 
 """
 

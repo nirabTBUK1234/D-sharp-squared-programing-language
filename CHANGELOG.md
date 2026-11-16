@@ -6,7 +6,7 @@ Release history for D#².
 Each release lists the language changes and the notes that matter for users.
 """
 
-## v1.7.0 — 2026-11-14
+## v1.7.0 — 2026-11-16
 
 """
 Value conversions between every built-in type.
@@ -40,6 +40,12 @@ Value conversions between every built-in type.
   expression of the selected branch, so `abs`-style functions no longer fall
   through to `None`.
 - `=<` and `=>` are accepted as aliases for `<=` and `>=`.
+- `file(path)` creates a file object. It supports `read()`, `write(data)`,
+  `append(data)`, `delete()`, `copy(dest)`, `rename(new)`, `exists()`,
+  `create()`, and `size()`.
+- File paths, written data, and copy destinations must be Text. `copy` returns
+  the copied byte count, `size` returns bytes as Int, and `rename` updates the
+  object's path when called on a plain variable.
 
 """
 
