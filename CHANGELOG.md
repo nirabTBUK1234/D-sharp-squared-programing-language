@@ -53,6 +53,8 @@ Value conversions between every built-in type.
   `len(...)`, and the conversion builtins. `for` loops consume ranges lazily
   instead of materializing every value.
 - `Range` is accepted as a parameter and list element type annotation.
+- Union type annotations accept either type: `Int or Float`, including in
+  returns (`-> Int or Float`) and typed lists (`List[Int or Float]`).
 
 """
 
