@@ -6,7 +6,7 @@ Release history for D#².
 Each release lists the language changes and the notes that matter for users.
 """
 
-## v1.7.0 — 2026-11-16
+## v1.7.0 — 2026-11-18
 
 """
 Value conversions between every built-in type.
@@ -46,6 +46,13 @@ Value conversions between every built-in type.
 - File paths, written data, and copy destinations must be Text. `copy` returns
   the copied byte count, `size` returns bytes as Int, and `rename` updates the
   object's path when called on a plain variable.
+- Rust-style ranges are written `start..end` (end excluded) and
+  `start..=end` (end included). Endpoints must be Int, and backwards ranges
+  are empty.
+- Ranges work in `for` loops, membership tests (`if n in 0..5`), `list(...)`,
+  `len(...)`, and the conversion builtins. `for` loops consume ranges lazily
+  instead of materializing every value.
+- `Range` is accepted as a parameter and list element type annotation.
 
 """
 
