@@ -55,6 +55,10 @@ Value conversions between every built-in type.
 - `Range` is accepted as a parameter and list element type annotation.
 - Union type annotations accept either type: `Int or Float`, including in
   returns (`-> Int or Float`) and typed lists (`List[Int or Float]`).
+- `**` is exponentiation: `2 ** 10` is `1024` and `9 ** 0.5` is `3`. It is
+  right-associative and binds tighter than unary minus, so `-2 ** 2` is `-4`.
+  Integer bases stay Int for non-negative integer exponents; floats and
+  negative exponents produce a Float.
 
 """
 
