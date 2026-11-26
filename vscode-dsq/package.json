@@ -1,0 +1,33 @@
+{
+  "name": "dsharp-squared-language",
+  "displayName": "D#² Language Support",
+  "description": "Syntax highlighting and editor support for the D-sharp-squared language (.dsq).",
+  "version": "0.3.0",
+  "publisher": "dsharp-squared",
+  "license": "MIT",
+  "homepage": "https://github.com/nirabTBUK1234/D-sharp-squared-programing-language/tree/main/vscode-dsq",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nirabTBUK1234/D-sharp-squared-programing-language.git",
+    "directory": "vscode-dsq"
+  },
+  "keywords": ["dsq", "dsharp-squared", "language", "syntax-highlighting"],
+  "engines": { "vscode": "^1.80.0" },
+  "main": "./extension.js",
+  "activationEvents": ["onLanguage:dsq"],
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [{
+      "id": "dsq",
+      "aliases": ["D#²", "D-sharp-squared", "dsq"],
+      "extensions": [".dsq"],
+      "configuration": "./language-configuration.json"
+    }],
+    "grammars": [{
+      "language": "dsq",
+      "scopeName": "source.dsq",
+      "path": "./syntaxes/dsq.tmLanguage.json"
+    }],
+    "snippets": [{ "language": "dsq", "path": "./snippets/dsq.json" }]
+  }
+}

@@ -1,0 +1,36 @@
+def now() {
+    return time.now()
+}
+
+def timestamp() {
+    return time.timestamp()
+}
+
+def sleep(seconds) {
+    return time.sleep(seconds)
+}
+
+def format(ts) {
+    return time.format(ts)
+}
+
+def parse(iso_str) {
+    return time.parse(iso_str)
+}
+
+def measure(fn) {
+    start = time.timestamp()
+    fn()
+    return time.timestamp() - start
+}
+
+test "time_module" {
+    ts = timestamp()
+    assert(ts > 0.0)
+    iso = format(1700000000)
+    assert_eq(iso, "2023-11-14T22:13:20Z")
+    parsed = parse(iso)
+    assert_eq(parsed, 1700000000.0)
+    elapsed = measure(lambda: time.sleep(0.005))
+    assert(elapsed >= 0.004)
+}

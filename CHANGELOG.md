@@ -6,10 +6,142 @@ Release history for D#².
 Each release lists the language changes and the notes that matter for users.
 """
 
+## v1.10.0 — 2026-11-21
+
+"""
+Lexical scoping, closures, first-class functions, lambdas, namespaced module
+imports, call-stack traceback diagnostics, destructuring, time/system builtins,
+and pure D#² standard libraries (`lib/math`, `lib/data`, `lib/query`, `lib/matrix`,
+`lib/time`, `lib/system`).
+"""
+
+### Language
+
+"""
+
+- **Lexical scoping & closures**: Functions capture their definition environment
+  lexically instead of dynamically seeing caller locals. Inner functions and
+  closures can access and mutate outer enclosing variables.
+- **First-class functions**: Functions are values (`Value::Function`) that can
+  be stored in variables, passed to other functions, returned from functions,
+  and stored in lists or maps.
+- **Lambdas**: Anonymous single-expression functions with `lambda args: expr`.
+- **Namespaced modules & automatic binding**: `import "..." as alias` executes the module in an
+  isolated scope and binds `alias` to a `ModuleValue`, allowing access via
+  `alias.function()` or `alias.CONSTANT`. In addition, bare imports (`import math` / `import "math"`)
+  automatically bind the module stem (`math`) as a `ModuleValue` while retaining
+  direct access to free functions and variables.
+- **Uniform Function Call Syntax (UFCS)**: Calling `arg1.funccall(thingy)` falls
+  back to calling `funccall(arg1, thingy)` when `arg1` does not define an inherent
+  method named `funccall`. This enables seamless method-style chaining on any type
+  (e.g. `[1, 2, 3, 4].filter(lambda x: x > 2).map(lambda x: x * 10)` or `5.add(3)`).
+- **Destructuring assignment**: Assigning multiple variables simultaneously:
+  `a, b = 1, 2`, `a, b = b, a`, and list/tuple unpacking `[x, y] = [10, 20]`.
+  Also supports two-variable unpacking in `for k, v in [[1, 2], [3, 4]]`.
+- **Call-stack diagnostics**: Runtime errors capture the entire call stack,
+  printing a Python-style multi-frame `Traceback (most recent call last):` with
+  file names, line numbers, and function names.
+- **Built-in `time` & `system` primitives**:
+  - `time.now()`, `time.timestamp()`, `time.sleep(sec)`, `time.format(ts)`,
+    `time.parse(str)`, `time.delta()`, and `time.measure(fn)`.
+  - `system.os()`, `system.architecture()`, `system.environment(name)`,
+    `system.arguments()`, `system.current_dir()`, `system.memory_size(val)`,
+    and `system.exit(code)`.
+- **Pure D#² standard libraries** in `lib/`:
+  - `lib/math.dsq`: `PI`, `E`, `TAU`, `abs`, `sqrt`, `pow`, `floor`, `ceil`,
+    `round`, `clamp`, `sign`, `min`, `max`, `min_element`, `max_element`, `sum`,
+    `average`, `gcd`, `lcm`, `factorial`, `random`, `seed_random`.
+  - `lib/data.dsq`: higher-order algorithms `map`, `filter`, `reduce`, `find`,
+    `count`, `unique`, `chunk`, `flatten`, `merge`, `reverse`, `sort`, `sort_by`.
+  - `lib/query.dsq`: record collection query operations `where`, `select`, `limit`,
+    `distinct`, `sum_by`, `avg_by`, `min_by`, `max_by`, `sort_by`.
+  - `lib/matrix.dsq`: linear algebra `zeros`, `identity`, `transpose`, `add`,
+    `scale`, `multiply`.
+  - `lib/time.dsq` & `lib/system.dsq`: idiomatic library wrappers.
+
+"""
+
+## v1.9.0 — 2026-11-20
+
+"""
+Recoverable runtime errors with `try`/`except`/`finally` and `raise`.
+"""
+
+### Language
+
+"""
+
+- `try { ... } except name { ... }` catches runtime errors. `name` receives the
+  error message as Text, so handlers can report it or match on it.
+- `finally { ... }` always runs: after success, after a caught error, after an
+  uncaught error, and on `return`, `break`, or `continue`.
+- A `try` block may use `except`, `finally`, or both, in that order.
+- `raise "message"` aborts the script with a catchable error.
+- Built-in runtime failures are catchable too, including division by zero,
+  failed file operations, bad conversions, and type errors.
+
+"""
+
+### Notes
+
+"""
+
+- Parse and lex errors happen before execution and cannot be caught.
+- The handler binding is scoped to the handler and does not leak.
+- Catching an error does not roll back side effects performed before it.
+- Errors raised inside a handler or a `finally` block propagate outward.
+
+"""
+
+## v1.8.0 — 2026-11-18
+
+"""
+OpenGL and Vulkan windows from D#2 scripts.
+"""
+
+### Language
+
+"""
+
+- `gl.init(title, width, height)` opens an SDL2 window with an OpenGL 3.3 core
+  context. `gl.poll()`, `gl.shouldClose()`, `gl.present()`, and `gl.close()`
+  drive the event loop.
+- OpenGL state calls are available: `clearColor`, `clear`, `clearDepth`,
+  `viewport`, `enable`, `disable`, `blendFunc`, `depthFunc`, `cullFace`,
+  `getError`, `errorName`, and `getString`.
+- OpenGL objects are exposed as Int handles: shader compilation, program
+  linking, buffers, vertex arrays, vertex attributes, draws, uniforms, and
+  matrix uploads all have `gl.*` calls.
+- `vk.init(title, width, height)` opens an SDL2 Vulkan window with an instance,
+  device, swapchain, render pass, command buffers, and synchronisation objects.
+  `vk.poll()`, `vk.shouldClose()`, `vk.present()`, and `vk.close()` drive the
+  frame loop.
+- Vulkan also exposes `clearColor`, `setTitle`, `size`, `deviceName`,
+  `apiVersion`, and `waitIdle`. The present path clears the swapchain image.
+- Both backends use Python-style keyword-free calls and report errors with the
+  script line, for example
+  `line 1: OpenGL is not initialized; call gl.init(title, width, height)`.
+
+"""
+
+### Notes
+
+"""
+
+- Graphics require a desktop session and the SDL2, OpenGL, and Vulkan runtime
+  libraries. The Rust dependencies are `sdl2`, `glow`, and `ash`.
+- The OpenGL backend is the complete drawing path today. Vulkan shader modules,
+  graphics pipelines, buffers, and draw commands are recorded as `TODO` in
+  `src/builtin_functions.json`.
+- One window per backend can be open at a time. Close it before opening
+  another.
+
+"""
+
 ## v1.7.0 — 2026-11-18
 
 """
-Value conversions between every built-in type.
+Value conversions, file objects, ranges, union types, and exponentiation.
 """
 
 ### Language
@@ -395,3 +527,81 @@ The first stable release. It replaces the earlier pre-releases
   parses; the README has a migration table.
 
 """
+
+## Version 1 Pre-release 2 — 2026-10-31
+
+"""
+Pythonic rewrite of the pre-release language (tag `PreReleace2OfV1`).
+"""
+
+### Language
+
+"""
+
+- Replaced the Rust-like declaration syntax with Pythonic assignment:
+  `x = 1`, `del x`, and `True`/`False`/`None`.
+- Added a real lexer with `#` comments, text escapes (`\n`, `\t`, `\r`, `\\`,
+  `\"`, `\'`), and braced blocks instead of indentation.
+- Added expressions and operators with precedence: `and`, `or`, `not`, `==`,
+  `!=`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/`, `%`, and unary negation.
+  Logic short-circuits, arithmetic is checked, and `1 == 1.0` is true.
+- Added control flow: `if` / `elif` / `else`, `while`, `loop`, `for x in ...`,
+  `break`, and `continue`.
+- Added user-defined functions: `def name(params) { ... }`, `return`, default
+  parameter values, recursion, and checked arity.
+- `for` iterates hashsets, matrix row names, and text characters.
+- Kept the `hashset ...` / `set ...` and `matrix row { cell value }` value
+  forms while the syntax was being migrated.
+- `print(...)` was available as a builtin alongside `console.*`.
+- Added `None` for bare returns and functions that fall through.
+- The REPL retained persistent state and supported multi-line blocks.
+
+"""
+
+### Notes
+
+"""
+
+- No list or hashmap literals yet; `hashset` and `matrix` keyword forms
+  remained the only collections.
+- No structs, traits, macros, imports, or typed parameters.
+- Blocks do not create scopes; only a function call creates a new scope.
+- Conditions must be Bool; there is no truthiness.
+
+"""
+
+## Version 1 Pre-release 1 — 2026-10-31
+
+"""
+First working interpreter (tag `PreReleace1OfV1.0`).
+"""
+
+### Language
+
+"""
+
+- Added the tokenizer, statement parser, and tree-walking evaluator.
+- Rust-like variable declarations: `let x`, `let mut x`, `mut x`, `const x`,
+  `static x`, `del x`, and recorded `type` aliases.
+- Two compound values: `hashset 1 2 2` / `set 1 2` and
+  `matrix row1 { a 1 b 2 } row2 { a 3 }`.
+- Int, Float, Bool, and Text values, with 64-bit signed integers and floats.
+- `console.println`, `console.print`, `console.debug`, `console.warn`,
+  `console.error`, `console.input`, and `console.clear`.
+- Persistent REPL with `quit` / `exit` / Ctrl-D.
+- Parser and runtime errors reported the source line.
+
+"""
+
+### Notes
+
+"""
+
+- No expressions or operators yet, so `1 + 2` was not valid.
+- No control flow or user-defined functions.
+- No comments, imports, modules, or escape sequences in text.
+- Only `mut` variables could be reassigned; the parser produced values
+  directly while resolving names, so parsing and evaluation were one step.
+
+"""
+

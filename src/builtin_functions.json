@@ -39,16 +39,16 @@
             "data.compress()": { "rust": "zstd::encode_all(self)", "status": "TODO" },
             "data.decompress()": { "rust": "zstd::decode_all(self)", "status": "TODO" },
             "data.size()": { "rust": "std::mem::size_of_val(self)", "status": "TODO" },
-            "data.filter(func)": { "rust": "Data::filter(self, func)", "status": "TODO" },
-            "data.sort(operation)": { "rust": "Data::sort(self, operation)", "status": "TODO" },
-            "data.find(condition)": { "rust": "Data::find(self, condition)", "status": "TODO" },
-            "data.unique()": { "rust": "Data::unique(self)", "status": "TODO" },
-            "data.count(value)": { "rust": "Data::count(self, value)", "status": "TODO" },
-            "data.flatten()": { "rust": "Data::flatten(self)", "status": "TODO" },
-            "data.merge(other)": { "rust": "Data::merge(self, other)", "status": "TODO" },
-            "data.chunk(size)": { "rust": "Data::chunk(self, size)", "status": "TODO" },
-            "data.map(func)": { "rust": "Data::map(self, func)", "status": "TODO" },
-            "data.reduce(func)": { "rust": "Data::reduce(self, func)", "status": "TODO" }
+            "data.filter(func)": { "rust": "Data::filter(self, func)", "status": "DONE", "note": "lib/data.dsq" },
+            "data.sort(operation)": { "rust": "Data::sort(self, operation)", "status": "DONE", "note": "lib/data.dsq" },
+            "data.find(condition)": { "rust": "Data::find(self, condition)", "status": "DONE", "note": "lib/data.dsq" },
+            "data.unique()": { "rust": "Data::unique(self)", "status": "DONE", "note": "lib/data.dsq" },
+            "data.count(value)": { "rust": "Data::count(self, value)", "status": "DONE", "note": "lib/data.dsq" },
+            "data.flatten()": { "rust": "Data::flatten(self)", "status": "DONE", "note": "lib/data.dsq" },
+            "data.merge(other)": { "rust": "Data::merge(self, other)", "status": "DONE", "note": "lib/data.dsq" },
+            "data.chunk(size)": { "rust": "Data::chunk(self, size)", "status": "DONE", "note": "lib/data.dsq" },
+            "data.map(func)": { "rust": "Data::map(self, func)", "status": "DONE", "note": "lib/data.dsq" },
+            "data.reduce(func)": { "rust": "Data::reduce(self, func)", "status": "DONE", "note": "lib/data.dsq" }
         },
 
         "collections": {
@@ -68,20 +68,20 @@
         },
 
         "query": {
-            "map.select(query)": { "rust": "Query::select(self, query)", "status": "TODO" },
+            "map.select(query)": { "rust": "Query::select(self, query)", "status": "DONE", "note": "lib/query.dsq" },
             "map.insert(query)": { "rust": "Query::insert(self, query)", "status": "TODO" },
             "map.update(query)": { "rust": "Query::update(self, query)", "status": "TODO" },
             "map.delete(query)": { "rust": "Query::delete(self, query)", "status": "TODO" },
-            "map.where(condition)": { "rust": "Query::where(self, condition)", "status": "TODO" },
-            "map.sort(operation)": { "rust": "Query::sort(self, operation)", "status": "TODO" },
-            "map.count()": { "rust": "Query::count(self)", "status": "TODO" },
-            "map.filter(func)": { "rust": "Query::filter(self, func)", "status": "TODO" },
-            "map.limit(amount)": { "rust": "Query::limit(self, amount)", "status": "TODO" },
-            "map.distinct()": { "rust": "Query::distinct(self)", "status": "TODO" },
-            "map.sum(key)": { "rust": "Query::sum(self, key)", "status": "TODO" },
-            "map.average(key)": { "rust": "Query::average(self, key)", "status": "TODO" },
-            "map.min(key)": { "rust": "Query::min(self, key)", "status": "TODO" },
-            "map.max(key)": { "rust": "Query::max(self, key)", "status": "TODO" }
+            "map.where(condition)": { "rust": "Query::where(self, condition)", "status": "DONE", "note": "lib/query.dsq" },
+            "map.sort(operation)": { "rust": "Query::sort(self, operation)", "status": "DONE", "note": "lib/query.dsq" },
+            "map.count()": { "rust": "Query::count(self)", "status": "DONE", "note": "len()" },
+            "map.filter(func)": { "rust": "Query::filter(self, func)", "status": "DONE", "note": "lib/query.dsq" },
+            "map.limit(amount)": { "rust": "Query::limit(self, amount)", "status": "DONE", "note": "lib/query.dsq" },
+            "map.distinct()": { "rust": "Query::distinct(self)", "status": "DONE", "note": "lib/query.dsq" },
+            "map.sum(key)": { "rust": "Query::sum(self, key)", "status": "DONE", "note": "lib/query.dsq" },
+            "map.average(key)": { "rust": "Query::average(self, key)", "status": "DONE", "note": "lib/query.dsq" },
+            "map.min(key)": { "rust": "Query::min(self, key)", "status": "DONE", "note": "lib/query.dsq" },
+            "map.max(key)": { "rust": "Query::max(self, key)", "status": "DONE", "note": "lib/query.dsq" }
         },
 
         "matrexes": {
@@ -108,24 +108,24 @@
         },
 
         "time": {
-            "time.now()": { "rust": "SystemTime::now()", "status": "TODO" },
-            "time.timestamp()": { "rust": "UNIX_EPOCH.elapsed()", "status": "TODO" },
-            "time.sleep(seconds)": { "rust": "thread::sleep(seconds)", "status": "TODO" },
-            "time.measure(func)": { "rust": "Instant::now()", "status": "TODO" },
-            "time.format(date)": { "rust": "chrono::format(date)", "status": "TODO" },
-            "time.parse(date)": { "rust": "chrono::parse(date)", "status": "TODO" }
+            "time.now()": { "rust": "SystemTime::now()", "status": "DONE" },
+            "time.timestamp()": { "rust": "UNIX_EPOCH.elapsed()", "status": "DONE" },
+            "time.sleep(seconds)": { "rust": "thread::sleep(seconds)", "status": "DONE" },
+            "time.measure(func)": { "rust": "Instant::now()", "status": "DONE" },
+            "time.format(date)": { "rust": "chrono::format(date)", "status": "DONE" },
+            "time.parse(date)": { "rust": "chrono::parse(date)", "status": "DONE" }
         },
 
         "math": {
-            "math.abs(x)": { "rust": "x.abs()", "status": "TODO" },
-            "math.sqrt(x)": { "rust": "x.sqrt()", "status": "TODO" },
-            "math.pow(x, y)": { "rust": "x.powf(y)", "status": "TODO" },
-            "math.round(x)": { "rust": "x.round()", "status": "TODO" },
-            "math.floor(x)": { "rust": "x.floor()", "status": "TODO" },
-            "math.ceil(x)": { "rust": "x.ceil()", "status": "TODO" },
-            "math.min(x, y)": { "rust": "x.min(y)", "status": "TODO" },
-            "math.max(x, y)": { "rust": "x.max(y)", "status": "TODO" },
-            "math.random(min, max)": { "rust": "rand::random_range(min..=max)", "status": "TODO" }
+            "math.abs(x)": { "rust": "x.abs()", "status": "DONE" },
+            "math.sqrt(x)": { "rust": "x.sqrt()", "status": "DONE" },
+            "math.pow(x, y)": { "rust": "x.powf(y)", "status": "DONE" },
+            "math.round(x)": { "rust": "x.round()", "status": "DONE" },
+            "math.floor(x)": { "rust": "x.floor()", "status": "DONE" },
+            "math.ceil(x)": { "rust": "x.ceil()", "status": "DONE" },
+            "math.min(x, y)": { "rust": "x.min(y)", "status": "DONE" },
+            "math.max(x, y)": { "rust": "x.max(y)", "status": "DONE" },
+            "math.random(min, max)": { "rust": "rand::random_range(min..=max)", "status": "DONE" }
         },
 
         "game": {
@@ -137,19 +137,19 @@
             "assets.load(path)": { "rust": "AssetLoader::load(path)", "status": "TODO" },
             "audio.play(sound)": { "rust": "Audio::play(sound)", "status": "TODO" },
             "audio.stop(sound)": { "rust": "Audio::stop(sound)", "status": "TODO" },
-            "time.delta()": { "rust": "Time::delta()", "status": "TODO" },
+            "time.delta()": { "rust": "Time::delta()", "status": "DONE" },
             "world.spawn(data)": { "rust": "World::spawn(data)", "status": "TODO" },
             "world.remove(id)": { "rust": "World::despawn(id)", "status": "TODO" }
         },
 
         "system": {
-            "system.os()": { "rust": "std::env::consts::OS", "status": "TODO" },
-            "system.architecture()": { "rust": "std::env::consts::ARCH", "status": "TODO" },
-            "system.environment(name)": { "rust": "std::env::var(name)", "status": "TODO" },
-            "system.arguments()": { "rust": "std::env::args()", "status": "TODO" },
-            "system.current_dir()": { "rust": "std::env::current_dir()", "status": "TODO" },
-            "system.memory_size()": { "rust": "std::mem::size_of_val(self)", "status": "TODO" },
-            "system.exit(code)": { "rust": "std::process::exit(code)", "status": "TODO" }
+            "system.os()": { "rust": "std::env::consts::OS", "status": "DONE" },
+            "system.architecture()": { "rust": "std::env::consts::ARCH", "status": "DONE" },
+            "system.environment(name)": { "rust": "std::env::var(name)", "status": "DONE" },
+            "system.arguments()": { "rust": "std::env::args()", "status": "DONE" },
+            "system.current_dir()": { "rust": "std::env::current_dir()", "status": "DONE" },
+            "system.memory_size()": { "rust": "std::mem::size_of_val(self)", "status": "DONE" },
+            "system.exit(code)": { "rust": "std::process::exit(code)", "status": "DONE" }
         }
     },
     "keywords":{
@@ -169,7 +169,7 @@
             "yield": { "rust": "yield", "status": "TODO" },
             "async": { "rust": "async", "status": "TODO" },
             "await": { "rust": ".await", "status": "TODO" },
-            "lambda": { "rust": "|args| expression", "status": "TODO" }
+            "lambda": { "rust": "|args| expression", "status": "DONE", "note": "lambda x: expr" }
         },
 
         "control flow": {
@@ -203,14 +203,14 @@
             "mod": { "rust": "mod", "status": "TODO" },
             "import": { "rust": "use", "status": "DONE", "note": "import statement" },
             "export": { "rust": "pub", "status": "TODO" },
-            "as": { "rust": "as", "status": "TODO" },
+            "as": { "rust": "as", "status": "DONE", "note": "import ... as alias" },
             "crate": { "rust": "crate", "status": "TODO" }
         },
 
         "error handling": {
-            "try": { "rust": "try", "status": "TODO" },
-            "catch": { "rust": "match Result", "status": "TODO" },
-            "throw": { "rust": "return Err", "status": "TODO" },
+            "try": { "rust": "try", "status": "DONE", "note": "try { ... } except ... { ... }" },
+            "catch": { "rust": "match Result", "status": "DONE", "note": "except" },
+            "throw": { "rust": "return Err", "status": "DONE", "note": "raise" },
             "panic": { "rust": "panic!", "status": "TODO" },
             "unwrap": { "rust": ".unwrap()", "status": "TODO" },
             "expect": { "rust": ".expect()", "status": "TODO" },

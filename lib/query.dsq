@@ -1,0 +1,136 @@
+def where(records, predicate) {
+    result = []
+    for record in records {
+        if predicate(record) {
+            result.append(record)
+        }
+    }
+    return result
+}
+
+def select(records, keys) {
+    result = []
+    for record in records {
+        row = {}
+        for k in keys {
+            if k in record {
+                row[k] = record[k]
+            }
+        }
+        result.append(row)
+    }
+    return result
+}
+
+def limit(records, count: Int) {
+    result = []
+    idx = 0
+    for r in records {
+        if idx >= count {
+            break
+        }
+        result.append(r)
+        idx = idx + 1
+    }
+    return result
+}
+
+def distinct(records, key) {
+    seen = {}
+    result = []
+    for r in records {
+        val = r[key]
+        if val not in seen {
+            seen[val] = true
+            result.append(r)
+        }
+    }
+    return result
+}
+
+def sum_by(records, key) {
+    total = 0
+    for r in records {
+        total = total + r[key]
+    }
+    return total
+}
+
+def avg_by(records, key) {
+    assert(len(records) > 0, "avg_by needs non-empty records")
+    return float(sum_by(records, key)) / float(len(records))
+}
+
+def min_by(records, key) {
+    assert(len(records) > 0, "min_by needs non-empty records")
+    lowest = records[0][key]
+    for r in records[1:] {
+        val = r[key]
+        if val < lowest {
+            lowest = val
+        }
+    }
+    return lowest
+}
+
+def max_by(records, key) {
+    assert(len(records) > 0, "max_by needs non-empty records")
+    highest = records[0][key]
+    for r in records[1:] {
+        val = r[key]
+        if val > highest {
+            highest = val
+        }
+    }
+    return highest
+}
+
+def sort_by(records, key) {
+    n = len(records)
+    result = []
+    for r in records {
+        result.append(r)
+    }
+    i = 0
+    while i < n {
+        j = 0
+        while j < n - i - 1 {
+            if result[j][key] > result[j + 1][key] {
+                temp = result[j]
+                result[j] = result[j + 1]
+                result[j + 1] = temp
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+    return result
+}
+
+test "query_operations" {
+    users = [
+        {"name": "Alice", "age": 30, "dept": "Eng"},
+        {"name": "Bob", "age": 25, "dept": "Eng"},
+        {"name": "Charlie", "age": 35, "dept": "HR"},
+        {"name": "Dave", "age": 28, "dept": "Eng"}
+    ]
+
+    eng = where(users, lambda u: u["dept"] == "Eng")
+    assert_eq(len(eng), 3)
+
+    first2 = limit(eng, 2)
+    assert_eq(len(first2), 2)
+
+    total_age = sum_by(users, "age")
+    assert_eq(total_age, 118)
+
+    min_age = min_by(users, "age")
+    assert_eq(min_age, 25)
+
+    max_age = max_by(users, "age")
+    assert_eq(max_age, 35)
+
+    sorted_users = sort_by(users, "age")
+    assert_eq(sorted_users[0]["name"], "Bob")
+    assert_eq(sorted_users[3]["name"], "Charlie")
+}

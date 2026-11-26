@@ -1,0 +1,37 @@
+import "math" as math
+import "data" as data
+import "query" as query
+import "matrix" as mx
+import "time" as tm
+import "system" as sys
+test "integration_stdlibs" {
+    # Math
+    assert_eq(math.abs(-42), 42)
+    assert_eq(math.gcd(24, 36), 12)
+    assert_eq(math.min(10, 20), 10)
+
+    # Data
+    evens = data.filter([1, 2, 3, 4, 5, 6], lambda x: x % 2 == 0)
+    assert_eq(evens, [2, 4, 6])
+    squares = data.map(evens, lambda x: x * x)
+    assert_eq(squares, [4, 16, 36])
+
+    # Query
+    items = [{"id": 1, "score": 90}, {"id": 2, "score": 75}, {"id": 3, "score": 85}]
+    high_scorers = query.where(items, lambda it: it["score"] >= 80)
+    assert_eq(len(high_scorers), 2)
+    max_s = query.max_by(items, "score")
+    assert_eq(max_s, 90)
+
+    # Matrix
+    id3 = mx.identity(3)
+    assert_eq(len(id3), 3)
+    assert_eq(id3[0][0], 1)
+    assert_eq(id3[0][1], 0)
+
+    # Time & System
+    now_str = tm.now()
+    assert(len(now_str) > 0)
+    os_name = sys.os()
+    assert(len(os_name) > 0)
+}

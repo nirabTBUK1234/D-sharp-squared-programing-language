@@ -1,0 +1,109 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "D#²",
+  "scopeName": "source.dsq",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#macro-call" },
+    { "include": "#numbers" },
+    { "include": "#constants" },
+    { "include": "#types" },
+    { "include": "#functions" },
+    { "include": "#keywords" },
+    { "include": "#modules" },
+    { "include": "#operators" },
+    { "include": "#punctuation" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [{ "name": "comment.line.number-sign.dsq", "match": "#.*$" }]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.dsq",
+          "begin": "\"", "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.dsq" } },
+          "end": "\"", "endCaptures": { "0": { "name": "punctuation.definition.string.end.dsq" } },
+          "patterns": [{ "name": "constant.character.escape.dsq", "match": "\\\\." }]
+        },
+        {
+          "name": "string.quoted.single.dsq",
+          "begin": "'", "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.dsq" } },
+          "end": "'", "endCaptures": { "0": { "name": "punctuation.definition.string.end.dsq" } },
+          "patterns": [{ "name": "constant.character.escape.dsq", "match": "\\\\." }]
+        }
+      ]
+    },
+    "macro-call": {
+      "patterns": [
+        { "name": "entity.name.function.macro.dsq", "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\$\\s*\\()" },
+        { "name": "punctuation.definition.macro.dsq", "match": "\\$" }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        { "name": "constant.numeric.float.dsq", "match": "(?<![A-Za-z_])\\d+\\.\\d+(?:[eE][+-]?\\d+)?" },
+        { "name": "constant.numeric.integer.dsq", "match": "(?<![A-Za-z_])\\d+" }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        { "name": "constant.language.boolean.dsq", "match": "\\b(?:True|False|true|false)\\b" },
+        { "name": "constant.language.none.dsq", "match": "\\b(?:None|none)\\b" }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        { "name": "keyword.control.dsq", "match": "\\b(?:if|elif|else|while|loop|for|in|break|continue|return|try|except|finally|raise|test|del)\\b" },
+        { "name": "keyword.declaration.dsq", "match": "\\b(?:def|struct|impl|trait|macro|import|as|lambda)\\b" },
+        { "name": "keyword.operator.logical.dsq", "match": "\\b(?:and|or|not)\\b" },
+        { "name": "storage.type.matrix.dsq", "match": "\\b(?:mat|matrix|matrex)\\b" }
+      ]
+    },
+    "types": {
+      "patterns": [
+        { "name": "support.type.dsq", "match": "\\b(?:Int|Float|Number|Bool|Text|Any|List|HashSet|HashMap|Matrix|Range)\\b" },
+        {
+          "match": "\\b(struct|trait)(\\s+)([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.declaration.dsq" },
+            "3": { "name": "entity.name.type.dsq" }
+          }
+        }
+      ]
+    },
+    "functions": {
+      "patterns": [
+        {
+          "match": "\\b(def)(\\s+)([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.declaration.dsq" },
+            "3": { "name": "entity.name.function.dsq" }
+          }
+        },
+        { "name": "support.function.builtin.dsq", "match": "\\b(?:print|println|eprint|eprintln|assert|assert_eq|assert_ne|int|float|bool|str|list|set|dict|matrix|hashSet|len|type|file)\\b(?=\\s*\\()" },
+        { "name": "entity.name.function.dsq", "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()" }
+      ]
+    },
+    "modules": {
+      "patterns": [
+        { "name": "support.module.dsq", "match": "\\b(?:gl|vk|time|system)\\b(?=\\s*\\.)" }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        { "name": "keyword.operator.arrow.dsq", "match": "->" },
+        { "name": "keyword.operator.range.dsq", "match": "\\.\\.=|\\.\\." },
+        { "name": "keyword.operator.assignment.dsq", "match": "(?:==|!=|<=|>=|=<|=>|\\*\\*|&&|\\|\\||=|\\+|-|\\*|/|%|&|\\||!|<|>)" }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        { "name": "punctuation.section.block.begin.dsq", "match": "[{}]" },
+        { "name": "punctuation.separator.dsq", "match": "[,;:.]" },
+        { "name": "punctuation.section.group.dsq", "match": "[()\\[\\]]" }
+      ]
+    }
+  }
+}

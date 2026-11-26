@@ -174,6 +174,18 @@ impl Parser {
                 self.advance();
                 self.test_statement(line)
             }
+            TokenKind::Try => {
+                self.advance();
+                self.try_statement(line)
+            }
+            TokenKind::Raise => {
+                self.advance();
+                let value = self.expression()?;
+                Ok(Stmt {
+                    kind: StmtKind::Raise(value),
+                    line,
+                })
+            }
             TokenKind::Return => {
                 self.advance();
                 self.return_statement(line)
@@ -306,7 +318,13 @@ impl Parser {
                 }
             };
 
-            imports.push(self.load_import(&raw, token.line)?);
+            let alias = if self.match_kind(&TokenKind::As) {
+                Some(self.consume_identifier("expected an alias name after 'as'")?)
+            } else {
+                None
+            };
+
+            imports.push(self.load_import(&raw, alias, token.line)?);
 
             if !self.match_kind(&TokenKind::Comma) {
                 break;
@@ -324,7 +342,7 @@ impl Parser {
         }
     }
 
-    fn load_import(&mut self, raw: &str, line: usize) -> Result<Stmt, Error> {
+    fn load_import(&mut self, raw: &str, alias: Option<String>, line: usize) -> Result<Stmt, Error> {
         let canonical = self.resolve_import(raw, line)?;
 
         if self.loading.contains(&canonical) {
@@ -366,14 +384,26 @@ impl Parser {
 
         let statements = result.map_err(|error| error.with_file(display.clone()))?;
 
-        Ok(Stmt {
-            kind: StmtKind::SourceFile {
-                file: display,
-                key: canonical.display().to_string(),
-                statements,
-            },
-            line,
-        })
+        if let Some(alias) = alias {
+            Ok(Stmt {
+                kind: StmtKind::ModuleImport {
+                    alias,
+                    file: display,
+                    key: canonical.display().to_string(),
+                    statements,
+                },
+                line,
+            })
+        } else {
+            Ok(Stmt {
+                kind: StmtKind::SourceFile {
+                    file: display,
+                    key: canonical.display().to_string(),
+                    statements,
+                },
+                line,
+            })
+        }
     }
 
     fn resolve_import(&self, raw: &str, line: usize) -> Result<PathBuf, Error> {
@@ -402,6 +432,7 @@ impl Parser {
             }
 
             candidates.push(self.base_dir.join(&path));
+            candidates.push(self.base_dir.join("lib").join(&path));
             candidates
         };
 
@@ -421,6 +452,46 @@ impl Parser {
             line,
             format!("cannot import '{raw}': tried {tried}"),
         ))
+    }
+
+    fn try_statement(&mut self, line: usize) -> Result<Stmt, Error> {
+        let body = self.block()?;
+        let mut error_name = None;
+        let mut handler = None;
+        let mut finally = None;
+
+        if self.next_non_newline_is(&TokenKind::Except) {
+            self.skip_newlines();
+            self.consume(&TokenKind::Except, "expected 'except'")?;
+            self.skip_newlines();
+            error_name = Some(self.consume_identifier(
+                "expected a name to bind the caught error after 'except'",
+            )?);
+            handler = Some(self.block()?);
+        }
+
+        if self.next_non_newline_is(&TokenKind::Finally) {
+            self.skip_newlines();
+            self.consume(&TokenKind::Finally, "expected 'finally'")?;
+            finally = Some(self.block()?);
+        }
+
+        if handler.is_none() && finally.is_none() {
+            return Err(Error::new(
+                line,
+                "a 'try' needs an 'except' block, a 'finally' block, or both",
+            ));
+        }
+
+        Ok(Stmt {
+            kind: StmtKind::Try {
+                body,
+                error_name,
+                handler,
+                finally,
+            },
+            line,
+        })
     }
 
     fn test_statement(&mut self, line: usize) -> Result<Stmt, Error> {
@@ -1130,10 +1201,60 @@ impl Parser {
     }
 
     fn expression_statement(&mut self, line: usize) -> Result<Stmt, Error> {
-        let expr = self.expression()?;
+        let first_expr = self.expression()?;
+
+        if self.match_kind(&TokenKind::Comma) {
+            let mut targets = vec![first_expr];
+            loop {
+                targets.push(self.expression()?);
+                if !self.match_kind(&TokenKind::Comma) {
+                    break;
+                }
+            }
+            self.consume(&TokenKind::Assign, "expected '=' after destructuring targets")?;
+            let mut values = vec![self.expression()?];
+            while self.match_kind(&TokenKind::Comma) {
+                values.push(self.expression()?);
+            }
+            let value = if values.len() == 1 {
+                values.remove(0)
+            } else {
+                Expr::List(values)
+            };
+            return Ok(Stmt {
+                kind: StmtKind::DestructureAssign { targets, value },
+                line,
+            });
+        }
+
+        let expr = first_expr;
 
         if self.match_kind(&TokenKind::Assign) {
-            let value = self.expression()?;
+            if let Expr::List(targets) = expr {
+                let mut values = vec![self.expression()?];
+                while self.match_kind(&TokenKind::Comma) {
+                    values.push(self.expression()?);
+                }
+                let value = if values.len() == 1 {
+                    values.remove(0)
+                } else {
+                    Expr::List(values)
+                };
+                return Ok(Stmt {
+                    kind: StmtKind::DestructureAssign { targets, value },
+                    line,
+                });
+            }
+
+            let mut values = vec![self.expression()?];
+            while self.match_kind(&TokenKind::Comma) {
+                values.push(self.expression()?);
+            }
+            let value = if values.len() == 1 {
+                values.remove(0)
+            } else {
+                Expr::List(values)
+            };
 
             return match expr {
                 Expr::Var(name) => Ok(Stmt {
@@ -1503,6 +1624,21 @@ impl Parser {
                 continue;
             }
 
+            if self.match_kind(&TokenKind::LeftParen) {
+                let args = self.arguments()?;
+                expr = match expr {
+                    Expr::Var(name) => Expr::Call {
+                        callee: Callee::Function(name),
+                        args,
+                    },
+                    other => Expr::Call {
+                        callee: Callee::Expr(Box::new(other)),
+                        args,
+                    },
+                };
+                continue;
+            }
+
             break;
         }
 
@@ -1621,9 +1757,53 @@ impl Parser {
             }
             TokenKind::LeftParen => {
                 self.advance();
+                if self.match_kind(&TokenKind::RightParen) {
+                    return Ok(Expr::List(Vec::new()));
+                }
                 let expr = self.expression()?;
+                if self.match_kind(&TokenKind::Comma) {
+                    let mut items = vec![expr];
+                    while !self.check(&TokenKind::RightParen) && !self.check(&TokenKind::Eof) {
+                        items.push(self.expression()?);
+                        if !self.match_kind(&TokenKind::Comma) {
+                            break;
+                        }
+                    }
+                    self.consume(&TokenKind::RightParen, "expected ')'")?;
+                    return Ok(Expr::List(items));
+                }
                 self.consume(&TokenKind::RightParen, "expected ')'")?;
                 Ok(expr)
+            }
+            TokenKind::Lambda => {
+                self.advance();
+                let params = if self.match_kind(&TokenKind::LeftParen) {
+                    self.parameters()?
+                } else if self.check(&TokenKind::Colon) {
+                    Vec::new()
+                } else {
+                    let mut params = Vec::new();
+                    loop {
+                        let name = self.consume_identifier("expected parameter name in lambda")?;
+                        params.push(Parameter {
+                            name,
+                            type_annotation: None,
+                            default: None,
+                        });
+                        if !self.match_kind(&TokenKind::Comma) {
+                            break;
+                        }
+                    }
+                    params
+                };
+
+                self.consume(&TokenKind::Colon, "expected ':' after lambda parameters")?;
+                let body_expr = self.expression()?;
+                let body = vec![Stmt {
+                    kind: StmtKind::Return(Some(body_expr)),
+                    line,
+                }];
+                Ok(Expr::Lambda { params, body })
             }
             other => Err(Error::new(
                 line,
@@ -1803,6 +1983,8 @@ impl Parser {
             .is_some_and(|token| std::mem::discriminant(&token.kind) == std::mem::discriminant(kind))
     }
 
+    /// Skips over newlines when looking ahead, so `try`/`except`/`finally`
+    /// clauses can start on the line after the closing brace.
     fn next_non_newline_is(&self, kind: &TokenKind) -> bool {
         self.tokens
             .iter()

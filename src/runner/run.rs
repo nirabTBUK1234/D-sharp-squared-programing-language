@@ -1,18 +1,22 @@
 use std::{
+    cell::RefCell,
     collections::{HashMap, HashSet},
     error::Error as StdError,
     fs::{self, OpenOptions},
     io::{self, BufRead, Write},
     path::Path,
     rc::Rc,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use crate::error::Error;
+use crate::error::{Error, StackFrame};
 use crate::parser::ast::{
     BinaryOp, Callee, Expr, Method, Parameter, Stmt, StmtKind, TypeParameter, UnaryOp,
 };
 use crate::parser::parsers::Parser;
-use crate::value::{ListValue, SetItem, StructValue, TypeSpec, Value, repr_value};
+use crate::value::{
+    FunctionValue, ListValue, ModuleValue, Scope, SetItem, StructValue, TypeSpec, Value, repr_value,
+};
 
 const CONSOLE_METHODS: &str = "console.debug, console.print, console.println, console.input, console.clear, console.warn, console.error";
 
@@ -107,13 +111,16 @@ fn run_tests(env: &mut Env) -> TestReport {
 /// (`if`, loops, `{ ... }`) do not introduce scopes, so names assigned in
 /// them stay visible afterwards.
 pub struct Env {
-    scopes: Vec<HashMap<String, Value>>,
+    pub current_scope: Rc<RefCell<Scope>>,
+    pub global_scope: Rc<RefCell<Scope>>,
+    scope_stack: Vec<Rc<RefCell<Scope>>>,
     functions: Vec<HashMap<String, Rc<Function>>>,
     structs: Vec<HashMap<String, StructDef>>,
     traits: Vec<HashMap<String, TraitDef>>,
     /// Canonical paths of files that have already run. Imports are global to
     /// the environment, even when their statements appear inside a block.
     imported: HashSet<String>,
+    modules: HashMap<String, Rc<ModuleValue>>,
     /// Tests declared with `test name { ... }`, in declaration order.
     tests: Vec<Rc<TestDef>>,
 }
@@ -125,6 +132,8 @@ struct TestDef {
 }
 
 struct Function {
+    #[allow(dead_code)]
+    name: Option<String>,
     type_params: Vec<TypeParameter>,
     params: Vec<Parameter>,
     /// Optional `-> Type` return annotation, checked on every call.
@@ -132,6 +141,7 @@ struct Function {
     body: Vec<Stmt>,
     /// File that defined the function, used to label runtime errors.
     file: Option<String>,
+    env: Option<Rc<RefCell<Scope>>>,
 }
 
 #[derive(Clone)]
@@ -176,25 +186,33 @@ impl StructDef {
 
 impl Env {
     pub fn new() -> Self {
+        let global = Rc::new(RefCell::new(Scope::new(None)));
         Env {
-            scopes: vec![HashMap::new()],
+            current_scope: global.clone(),
+            global_scope: global,
+            scope_stack: Vec::new(),
             functions: vec![HashMap::new()],
             structs: vec![HashMap::new()],
             traits: vec![HashMap::new()],
             imported: HashSet::new(),
+            modules: HashMap::new(),
             tests: Vec::new(),
         }
     }
 
     fn push_scope(&mut self) {
-        self.scopes.push(HashMap::new());
+        let child = Rc::new(RefCell::new(Scope::new(Some(self.current_scope.clone()))));
+        self.scope_stack.push(self.current_scope.clone());
+        self.current_scope = child;
         self.functions.push(HashMap::new());
         self.structs.push(HashMap::new());
         self.traits.push(HashMap::new());
     }
 
     fn pop_scope(&mut self) {
-        self.scopes.pop();
+        if let Some(parent) = self.scope_stack.pop() {
+            self.current_scope = parent;
+        }
         self.functions.pop();
         self.structs.pop();
         self.traits.pop();
@@ -222,16 +240,29 @@ impl Env {
         file: Option<String>,
     ) {
         let function = Rc::new(Function {
+            name: Some(name.clone()),
+            type_params: type_params.clone(),
+            params: params.clone(),
+            return_type: return_type.clone(),
+            body: body.clone(),
+            file: file.clone(),
+            env: Some(self.current_scope.clone()),
+        });
+        self.functions
+            .last_mut()
+            .expect("there is always a scope")
+            .insert(name.clone(), function);
+
+        let closure = Rc::new(FunctionValue {
+            name: Some(name.clone()),
             type_params,
             params,
             return_type,
             body,
             file,
+            env: self.current_scope.clone(),
         });
-        self.functions
-            .last_mut()
-            .expect("there is always a scope")
-            .insert(name, function);
+        self.define(name, Value::Function(closure));
     }
 
     fn get_function(&self, name: &str) -> Option<Rc<Function>> {
@@ -326,41 +357,30 @@ impl Env {
     }
 
     fn define(&mut self, name: String, value: Value) {
-        self.scopes
-            .last_mut()
-            .expect("there is always a scope")
-            .insert(name, value);
+        self.current_scope.borrow_mut().define(name, value);
     }
 
     pub fn get_value(&self, name: &str) -> Result<Value, String> {
-        self.scopes
-            .iter()
-            .rev()
-            .find_map(|scope| scope.get(name).cloned())
+        self.current_scope
+            .borrow()
+            .get(name)
             .ok_or_else(|| format!("unknown variable '{name}'"))
     }
 
     /// `name = value`: updates the nearest existing binding, or creates one in
     /// the current scope.
     pub fn assign(&mut self, name: &str, value: Value) {
-        for scope in self.scopes.iter_mut().rev() {
-            if scope.contains_key(name) {
-                scope.insert(name.to_string(), value);
-                return;
-            }
+        if !self.current_scope.borrow_mut().assign(name, value.clone()) {
+            self.define(name.to_string(), value);
         }
-
-        self.define(name.to_string(), value);
     }
 
     pub fn delete(&mut self, name: &str) -> Result<(), String> {
-        for scope in self.scopes.iter_mut().rev() {
-            if scope.remove(name).is_some() {
-                return Ok(());
-            }
+        if self.current_scope.borrow_mut().delete(name) {
+            Ok(())
+        } else {
+            Err(format!("unknown variable '{name}'"))
         }
-
-        Err(format!("unknown variable '{name}'"))
     }
 
     /// `name[key] = value`
@@ -371,13 +391,10 @@ impl Env {
         value: Value,
         line: usize,
     ) -> Result<(), String> {
-        let scope_index = self
-            .scopes
-            .iter()
-            .rposition(|scope| scope.contains_key(name))
+        let target_scope = Scope::find_scope(&self.current_scope, name)
             .ok_or_else(|| format!("unknown variable '{name}'"))?;
 
-        let list = match self.scopes[scope_index].get(name) {
+        let list = match target_scope.borrow().bindings.get(name) {
             Some(Value::List(list)) => Some(list.clone()),
             Some(Value::Map(_)) => None,
             Some(other) => {
@@ -411,7 +428,8 @@ impl Env {
             return Ok(());
         }
 
-        let Some(Value::Map(entries)) = self.scopes[scope_index].get_mut(name) else {
+        let mut scope_borrow = target_scope.borrow_mut();
+        let Some(Value::Map(entries)) = scope_borrow.bindings.get_mut(name) else {
             unreachable!("the entry was checked as a hashmap");
         };
         let key = map_key(index, line).map_err(|error| error.message)?;
@@ -428,13 +446,10 @@ impl Env {
         step: Option<Value>,
         line: usize,
     ) -> Result<(), String> {
-        let scope_index = self
-            .scopes
-            .iter()
-            .rposition(|scope| scope.contains_key(name))
+        let target_scope = Scope::find_scope(&self.current_scope, name)
             .ok_or_else(|| format!("unknown variable '{name}'"))?;
 
-        let list = match self.scopes[scope_index].get(name) {
+        let list = match target_scope.borrow().bindings.get(name) {
             Some(Value::List(list)) => list.clone(),
             Some(other) => {
                 return Err(format!(
@@ -481,8 +496,9 @@ impl Env {
     }
 
     pub fn delete_index(&mut self, name: &str, index: Value, line: usize) -> Result<(), String> {
-        for scope in self.scopes.iter_mut().rev() {
-            if let Some(existing) = scope.get_mut(name) {
+        if let Some(target_scope) = Scope::find_scope(&self.current_scope, name) {
+            let mut scope_borrow = target_scope.borrow_mut();
+            if let Some(existing) = scope_borrow.bindings.get_mut(name) {
                 return match existing {
                     Value::Map(entries) => {
                         let key = map_key(index, line).map_err(|error| error.message)?;
@@ -527,8 +543,9 @@ impl Env {
         step: Option<Value>,
         line: usize,
     ) -> Result<(), String> {
-        for scope in self.scopes.iter_mut().rev() {
-            if let Some(existing) = scope.get_mut(name) {
+        if let Some(target_scope) = Scope::find_scope(&self.current_scope, name) {
+            let mut scope_borrow = target_scope.borrow_mut();
+            if let Some(existing) = scope_borrow.bindings.get_mut(name) {
                 let existing_type = existing.type_name().to_string();
                 let Value::List(list) = existing else {
                     return Err(format!(
@@ -561,8 +578,9 @@ impl Env {
 
     /// `name.field = value`
     pub fn assign_field(&mut self, name: &str, field: &str, value: Value) -> Result<(), String> {
-        for scope in self.scopes.iter_mut().rev() {
-            if let Some(existing) = scope.get_mut(name) {
+        if let Some(target_scope) = Scope::find_scope(&self.current_scope, name) {
+            let mut scope_borrow = target_scope.borrow_mut();
+            if let Some(existing) = scope_borrow.bindings.get_mut(name) {
                 return match existing {
                     Value::Struct(struct_value) => {
                         if !struct_value.fields.contains_key(field) {
@@ -995,6 +1013,7 @@ struct Interpreter<'a> {
     loop_depth: usize,
     function_depth: usize,
     current_file: Option<String>,
+    call_stack: Vec<StackFrame>,
 }
 
 impl<'a> Interpreter<'a> {
@@ -1004,6 +1023,7 @@ impl<'a> Interpreter<'a> {
             loop_depth: 0,
             function_depth: 0,
             current_file: None,
+            call_stack: Vec::new(),
         }
     }
 
@@ -1013,6 +1033,7 @@ impl<'a> Interpreter<'a> {
             loop_depth: 0,
             function_depth: 0,
             current_file: file,
+            call_stack: Vec::new(),
         }
     }
 
@@ -1039,6 +1060,61 @@ impl<'a> Interpreter<'a> {
             StmtKind::Assign { name, value } => {
                 let value = self.eval(value, line)?;
                 self.env.assign(name, value);
+                Ok(Flow::Normal)
+            }
+            StmtKind::DestructureAssign { targets, value } => {
+                let evaluated = self.eval(value, line)?;
+                let items: Vec<Value> = match evaluated {
+                    Value::List(list) => list.items.borrow().clone(),
+                    Value::Range {
+                        start,
+                        end,
+                        inclusive,
+                    } => {
+                        let range_end = if inclusive { end + 1 } else { end };
+                        (start..range_end).map(Value::Int).collect()
+                    }
+                    other => iterate(&other, line)?,
+                };
+
+                if items.len() != targets.len() {
+                    return Err(Error::new(
+                        line,
+                        format!(
+                            "cannot unpack {} value{} into {} target{}",
+                            items.len(),
+                            if items.len() == 1 { "" } else { "s" },
+                            targets.len(),
+                            if targets.len() == 1 { "" } else { "s" },
+                        ),
+                    ));
+                }
+
+                for (target, item) in targets.iter().zip(items) {
+                    match target {
+                        Expr::Var(name) => {
+                            self.env.assign(name, item);
+                        }
+                        Expr::Index { object, index } => {
+                            let Expr::Var(name) = object.as_ref() else {
+                                return Err(Error::new(
+                                    line,
+                                    "only a variable lookup can be assigned to in destructuring",
+                                ));
+                            };
+                            let index_val = self.eval(index, line)?;
+                            self.env
+                                .assign_index(name, index_val, item, line)
+                                .map_err(|msg| Error::new(line, msg))?;
+                        }
+                        _ => {
+                            return Err(Error::new(
+                                line,
+                                "invalid target in destructuring assignment",
+                            ));
+                        }
+                    }
+                }
                 Ok(Flow::Normal)
             }
             StmtKind::IndexAssign { name, index, value } => {
@@ -1127,11 +1203,13 @@ impl<'a> Interpreter<'a> {
                     None => {
                         for method in methods {
                             let function = Rc::new(Function {
+                                name: Some(method.name.clone()),
                                 type_params: Vec::new(),
                                 params: method.params.clone(),
                                 return_type: method.return_type.clone(),
                                 body: method.body.clone(),
                                 file: self.current_file.clone(),
+                                env: Some(self.env.current_scope.clone()),
                             });
                             self.env
                                 .add_method(name, method.name.clone(), function)
@@ -1203,6 +1281,44 @@ impl<'a> Interpreter<'a> {
                     .define_test(name.clone(), body.clone(), self.current_file.clone())
                     .map_err(|message| Error::new(line, message))?;
                 Ok(Flow::Normal)
+            }
+            StmtKind::Try {
+                body,
+                error_name,
+                handler,
+                finally,
+            } => {
+                let outcome = self.exec_statements(body);
+
+                let outcome = match (outcome, handler, error_name) {
+                    (Err(error), Some(handler), Some(name)) => {
+                        self.env.push_scope();
+                        self.env.define(name.clone(), Value::Text(error.message.clone()));
+                        let handled = self.exec_statements(handler);
+                        self.env.pop_scope();
+                        handled
+                    }
+                    (outcome, _, _) => outcome,
+                };
+
+                match finally {
+                    Some(finally) => match self.exec_statements(finally) {
+                        Ok(Flow::Normal) => outcome,
+                        Ok(flow) => Ok(flow),
+                        Err(error) => Err(error),
+                    },
+                    None => outcome,
+                }
+            }
+            StmtKind::Raise(value) => {
+                let value = self.eval(value, line)?;
+                match value {
+                    Value::Text(message) => Err(Error::new(line, message)),
+                    other => Err(Error::new(
+                        line,
+                        format!("raise expects text, got {}", other.type_name()),
+                    )),
+                }
             }
             StmtKind::Return(value) => {
                 if self.function_depth == 0 {
@@ -1303,7 +1419,24 @@ impl<'a> Interpreter<'a> {
                 key,
                 statements,
             } => {
+                let stem = Path::new(file)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .filter(|s| {
+                        !s.is_empty()
+                            && (s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_'))
+                            && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                    })
+                    .map(|s| s.to_string());
+
                 if self.env.is_imported(key) {
+                    if let Some(stem) = &stem {
+                        if let Some(module) = self.env.modules.get(key) {
+                            if !self.env.current_scope.borrow().bindings.contains_key(stem) {
+                                self.env.define(stem.clone(), Value::Module(module.clone()));
+                            }
+                        }
+                    }
                     return Ok(Flow::Normal);
                 }
 
@@ -1312,14 +1445,82 @@ impl<'a> Interpreter<'a> {
                 // retry it after the file is fixed.
                 self.env.mark_imported(key.clone());
                 let saved_file = self.current_file.replace(file.clone());
+
+                let initial_keys: HashSet<String> = self
+                    .env
+                    .current_scope
+                    .borrow()
+                    .bindings
+                    .keys()
+                    .cloned()
+                    .collect();
+
                 let result = self.exec_statements(statements);
                 self.current_file = saved_file;
 
                 if result.is_err() {
                     self.env.unmark_imported(key);
+                } else if let Some(stem) = stem {
+                    let mut exports = HashMap::new();
+                    for (k, v) in self.env.current_scope.borrow().bindings.iter() {
+                        if !initial_keys.contains(k) {
+                            exports.insert(k.clone(), v.clone());
+                        }
+                    }
+                    let module = Rc::new(ModuleValue {
+                        name: stem.clone(),
+                        exports: RefCell::new(exports.clone()),
+                    });
+                    self.env.modules.insert(key.clone(), module.clone());
+                    if !exports.contains_key(&stem) && !initial_keys.contains(&stem) {
+                        self.env.define(stem, Value::Module(module));
+                    }
                 }
 
                 result.map_err(|error| error.with_file(file.clone()))
+            }
+            StmtKind::ModuleImport {
+                alias,
+                file,
+                key,
+                statements,
+            } => {
+                if let Some(module) = self.env.modules.get(key) {
+                    let aliased_module = Rc::new(ModuleValue {
+                        name: alias.clone(),
+                        exports: module.exports.clone(),
+                    });
+                    self.env.assign(alias, Value::Module(aliased_module));
+                    return Ok(Flow::Normal);
+                }
+
+                let module_scope =
+                    Rc::new(RefCell::new(Scope::new(Some(self.env.global_scope.clone()))));
+                let saved_scope = std::mem::replace(&mut self.env.current_scope, module_scope.clone());
+                self.env.mark_imported(key.clone());
+                let saved_file = self.current_file.replace(file.clone());
+
+                let result = self.exec_statements(statements);
+
+                self.current_file = saved_file;
+                self.env.current_scope = saved_scope;
+
+                match result {
+                    Ok(_) => {
+                        let exports = module_scope.borrow().bindings.clone();
+                        let module = Rc::new(ModuleValue {
+                            name: alias.clone(),
+                            exports: RefCell::new(exports),
+                        });
+                        self.env.modules.insert(key.clone(), module.clone());
+                        self.env.assign(alias, Value::Module(module));
+                        Ok(Flow::Normal)
+                    }
+                    Err(error) => {
+                        self.env.unmark_imported(key);
+                        Err(error.with_file(file.clone()))
+                    }
+                }
             }
             StmtKind::Expression(expr) => {
                 self.eval(expr, line)?;
@@ -1495,6 +1696,17 @@ impl<'a> Interpreter<'a> {
                                 ),
                             )
                         }),
+                    Value::Module(module) => module
+                        .exports
+                        .borrow()
+                        .get(name)
+                        .cloned()
+                        .ok_or_else(|| {
+                            Error::new(
+                                line,
+                                format!("module '{}' has no member '{name}'", module.name),
+                            )
+                        }),
                     other => Err(Error::new(
                         line,
                         format!("cannot read field '{name}' from a {}", other.type_name()),
@@ -1532,6 +1744,18 @@ impl<'a> Interpreter<'a> {
                 let right_value = self.eval(right, line)?;
                 binary_op(*op, left_value, right_value, line)
             }
+            Expr::Lambda { params, body } => {
+                let func = FunctionValue {
+                    name: None,
+                    type_params: Vec::new(),
+                    params: params.clone(),
+                    return_type: None,
+                    body: body.clone(),
+                    file: self.current_file.clone(),
+                    env: self.env.current_scope.clone(),
+                };
+                Ok(Value::Function(Rc::new(func)))
+            }
             Expr::Call { callee, args } => {
                 let mut values = Vec::with_capacity(args.len());
 
@@ -1542,10 +1766,10 @@ impl<'a> Interpreter<'a> {
                 match callee {
                     Callee::Method { receiver, method } => {
                         if let Expr::Var(name) = receiver.as_ref()
-                            && name == "console"
+                            && matches!(name.as_str(), "console" | "gl" | "vk" | "time" | "system")
                             && self.env.get_value(name).is_err()
                         {
-                            return call_builtin(name, method, &values, line);
+                            return self.call_builtin_target(name, method, &values, line);
                         }
 
                         let receiver_name = match receiver.as_ref() {
@@ -1553,6 +1777,30 @@ impl<'a> Interpreter<'a> {
                             _ => None,
                         };
                         let receiver = self.eval(receiver, line)?;
+                        if let Value::Module(module) = &receiver {
+                            let member = module
+                                .exports
+                                .borrow()
+                                .get(method)
+                                .cloned()
+                                .ok_or_else(|| {
+                                    Error::new(
+                                        line,
+                                        format!("module '{}' has no member '{method}'", module.name),
+                                    )
+                                })?;
+                            match member {
+                                Value::Function(func) => {
+                                    return self.call_closure(&func, values, line);
+                                }
+                                other => {
+                                    return Err(Error::new(
+                                        line,
+                                        format!("cannot call member '{method}' of module '{}' as a function: it is a {}", module.name, other.type_name()),
+                                    ));
+                                }
+                            }
+                        }
                         self.call_method(
                             receiver,
                             receiver_name.as_deref(),
@@ -1562,6 +1810,16 @@ impl<'a> Interpreter<'a> {
                         )
                     }
                     Callee::Function(name) => self.call_named(name, values, line),
+                    Callee::Expr(expr) => {
+                        let callable = self.eval(expr, line)?;
+                        match callable {
+                            Value::Function(func) => self.call_closure(&func, values, line),
+                            other => Err(Error::new(
+                                line,
+                                format!("cannot call {} as a function", other.type_name()),
+                            )),
+                        }
+                    }
                 }
             }
         }
@@ -1570,7 +1828,11 @@ impl<'a> Interpreter<'a> {
     /// Calls a user-defined function, or a Python-style builtin such as
     /// `print(...)` / `input(...)` when no function of that name exists.
     fn call_named(&mut self, name: &str, values: Vec<Value>, line: usize) -> Result<Value, Error> {
-        if self.env.get_function(name).is_some() {
+        if let Ok(Value::Function(func)) = self.env.get_value(name) {
+            return self.call_closure(&func, values, line);
+        }
+
+        if let Some(_function) = self.env.get_function(name) {
             return self.call_function(name, values, line);
         }
 
@@ -1796,6 +2058,81 @@ impl<'a> Interpreter<'a> {
             .map(|(value, _)| value)
     }
 
+    fn can_call_named(&self, name: &str) -> bool {
+        if let Ok(Value::Function(_)) = self.env.get_value(name) {
+            return true;
+        }
+        if self.env.get_function(name).is_some() {
+            return true;
+        }
+        matches!(
+            name,
+            "list"
+                | "List"
+                | "len"
+                | "int"
+                | "Int"
+                | "float"
+                | "Float"
+                | "bool"
+                | "Bool"
+                | "str"
+                | "Text"
+                | "hashSet"
+                | "set"
+                | "Set"
+                | "hashMap"
+                | "map"
+                | "Map"
+                | "matrix"
+                | "Matrix"
+                | "print"
+                | "println"
+                | "input"
+        )
+    }
+
+    fn call_ufcs(
+        &mut self,
+        receiver_name: Option<&str>,
+        method: &str,
+        values: Vec<Value>,
+        line: usize,
+    ) -> Result<Value, Error> {
+        let (result, final_self) = if let Ok(Value::Function(closure)) = self.env.get_value(method) {
+            let label = match &closure.name {
+                Some(name) => format!("function '{name}'"),
+                None => "lambda".to_string(),
+            };
+            let function = Function {
+                name: closure.name.clone(),
+                type_params: closure.type_params.clone(),
+                params: closure.params.clone(),
+                return_type: closure.return_type.clone(),
+                body: closure.body.clone(),
+                file: closure.file.clone(),
+                env: Some(closure.env.clone()),
+            };
+            let has_self = function.params.first().is_some_and(|p| p.name == "self");
+            let (res, final_self) = self.call_function_object(&label, &function, values, line)?;
+            (res, if has_self { final_self } else { None })
+        } else if let Some(function) = self.env.get_function(method) {
+            let label = format!("function '{method}'");
+            let has_self = function.params.first().is_some_and(|p| p.name == "self");
+            let (res, final_self) = self.call_function_object(&label, &function, values, line)?;
+            (res, if has_self { final_self } else { None })
+        } else {
+            let val = self.call_named(method, values, line)?;
+            (val, None)
+        };
+
+        if let (Some(name), Some(self_value)) = (receiver_name, final_self) {
+            self.env.assign(name, self_value);
+        }
+
+        Ok(result)
+    }
+
     fn call_method(
         &mut self,
         receiver: Value,
@@ -1807,13 +2144,67 @@ impl<'a> Interpreter<'a> {
         let receiver_type = receiver.type_name().to_string();
 
         let struct_value = match receiver {
-            Value::List(list) => return list_method(self.env, list, method, values, line),
+            Value::List(list) => {
+                if matches!(
+                    method,
+                    "append"
+                        | "clear"
+                        | "copy"
+                        | "count"
+                        | "extend"
+                        | "index"
+                        | "insert"
+                        | "pop"
+                        | "remove"
+                        | "reverse"
+                        | "sort"
+                ) {
+                    return list_method(self.env, list, method, values, line);
+                }
+                if self.can_call_named(method) {
+                    values.insert(0, Value::List(list));
+                    return self.call_ufcs(receiver_name, method, values, line);
+                }
+                return list_method(self.env, list, method, values, line);
+            }
             Value::Struct(struct_value) => struct_value,
-            _ => {
+            Value::Module(module) => {
+                let member = module
+                    .exports
+                    .borrow()
+                    .get(method)
+                    .cloned()
+                    .ok_or_else(|| {
+                        Error::new(
+                            line,
+                            format!("module '{}' has no member '{method}'", module.name),
+                        )
+                    })?;
+                match member {
+                    Value::Function(func) => {
+                        return self.call_closure(&func, values, line);
+                    }
+                    other => {
+                        return Err(Error::new(
+                            line,
+                            format!(
+                                "cannot call member '{method}' of module '{}' as a function: it is a {}",
+                                module.name,
+                                other.type_name()
+                            ),
+                        ));
+                    }
+                }
+            }
+            other => {
+                if self.can_call_named(method) {
+                    values.insert(0, other);
+                    return self.call_ufcs(receiver_name, method, values, line);
+                }
                 return Err(Error::new(
                     line,
                     format!(
-                        "cannot call method '{method}' on a {receiver_type} (only lists and structs have methods)"
+                        "cannot call method '{method}' on a {receiver_type} (only lists, structs, and modules have methods)"
                     ),
                 ));
             }
@@ -1822,6 +2213,24 @@ impl<'a> Interpreter<'a> {
         // A user-defined `File` struct takes precedence over the built-in file
         // object, so scripts remain free to define their own type with that name.
         if struct_value.type_name == "File" && self.env.get_struct("File").is_none() {
+            if matches!(
+                method,
+                "read"
+                    | "write"
+                    | "append"
+                    | "delete"
+                    | "copy"
+                    | "rename"
+                    | "exists"
+                    | "create"
+                    | "size"
+            ) {
+                return self.call_file_method(struct_value, receiver_name, method, values, line);
+            }
+            if self.can_call_named(method) {
+                values.insert(0, Value::Struct(struct_value));
+                return self.call_ufcs(receiver_name, method, values, line);
+            }
             return self.call_file_method(struct_value, receiver_name, method, values, line);
         }
 
@@ -1835,28 +2244,33 @@ impl<'a> Interpreter<'a> {
                 )
             })?;
 
-        let function = definition.method(method).ok_or_else(|| {
-            Error::new(
-                line,
-                format!(
-                    "struct '{}' has no method '{method}'",
-                    struct_value.type_name
-                ),
-            )
-        })?;
+        if let Some(function) = definition.method(method) {
+            let label = format!("method '{}.{method}'", struct_value.type_name);
+            values.insert(0, Value::Struct(struct_value));
+            let (result, final_self) = self.call_function_object(&label, &function, values, line)?;
 
-        let label = format!("method '{}.{method}'", struct_value.type_name);
-        values.insert(0, Value::Struct(struct_value));
-        let (result, final_self) = self.call_function_object(&label, &function, values, line)?;
+            // Python-style methods mutate the receiver, even though ordinary
+            // assignment copies values: write the final `self` back into the
+            // variable that was used for the call.
+            if let (Some(name), Some(self_value)) = (receiver_name, final_self) {
+                self.env.assign(name, self_value);
+            }
 
-        // Python-style methods mutate the receiver, even though ordinary
-        // assignment copies values: write the final `self` back into the
-        // variable that was used for the call.
-        if let (Some(name), Some(self_value)) = (receiver_name, final_self) {
-            self.env.assign(name, self_value);
+            return Ok(result);
         }
 
-        Ok(result)
+        if self.can_call_named(method) {
+            values.insert(0, Value::Struct(struct_value));
+            return self.call_ufcs(receiver_name, method, values, line);
+        }
+
+        Err(Error::new(
+            line,
+            format!(
+                "struct '{}' has no method '{method}'",
+                struct_value.type_name
+            ),
+        ))
     }
 
     /// File objects are created by `file(path)` and expose the operations
@@ -2028,6 +2442,7 @@ impl<'a> Interpreter<'a> {
             provided.insert(
                 method.name.clone(),
                 Rc::new(Function {
+                    name: Some(method.name.clone()),
                     type_params: Vec::new(),
                     params: method.params.clone(),
                     return_type: method
@@ -2036,6 +2451,7 @@ impl<'a> Interpreter<'a> {
                         .or_else(|| trait_method.return_type.clone()),
                     body: method.body.clone(),
                     file: self.current_file.clone(),
+                    env: Some(self.env.current_scope.clone()),
                 }),
             );
         }
@@ -2050,11 +2466,13 @@ impl<'a> Interpreter<'a> {
                 final_methods.push((
                     method_name.clone(),
                     Rc::new(Function {
+                        name: Some(method_name.clone()),
                         type_params: Vec::new(),
                         params: trait_method.params.clone(),
                         return_type: trait_method.return_type.clone(),
                         body: body.clone(),
                         file: trait_method.file.clone(),
+                        env: Some(self.env.current_scope.clone()),
                     }),
                 ));
             } else {
@@ -2179,7 +2597,22 @@ impl<'a> Interpreter<'a> {
             ));
         }
 
-        self.env.push_scope();
+        let parent_scope = match &function.env {
+            Some(env) => env.clone(),
+            None => self.env.current_scope.clone(),
+        };
+        let call_scope = Rc::new(RefCell::new(Scope::new(Some(parent_scope))));
+        let saved_scope = std::mem::replace(&mut self.env.current_scope, call_scope);
+        self.env.functions.push(HashMap::new());
+        self.env.structs.push(HashMap::new());
+        self.env.traits.push(HashMap::new());
+
+        let frame = StackFrame {
+            name: label.to_string(),
+            file: self.current_file.clone(),
+            line,
+        };
+        self.call_stack.push(frame);
 
         let saved_file = std::mem::replace(&mut self.current_file, function.file.clone());
 
@@ -2210,14 +2643,22 @@ impl<'a> Interpreter<'a> {
             Err(error) => Err(error),
         };
 
-        self.current_file = saved_file;
-
         let result = match result {
             Ok(value) => self
                 .check_return_type(function, &value, line, label)
                 .map(|()| value),
-            Err(error) => Err(error),
+            Err(error) => {
+                let error = if error.call_stack.is_empty() && !self.call_stack.is_empty() {
+                    error.with_call_stack(self.call_stack.clone())
+                } else {
+                    error
+                };
+                Err(error)
+            }
         };
+
+        self.current_file = saved_file;
+        self.call_stack.pop();
 
         let result = match &function.file {
             Some(file) => result.map_err(|error| error.with_file(file.clone())),
@@ -2225,8 +2666,63 @@ impl<'a> Interpreter<'a> {
         };
 
         let final_self = self.env.get_value("self").ok();
-        self.env.pop_scope();
+        self.env.current_scope = saved_scope;
+        self.env.functions.pop();
+        self.env.structs.pop();
+        self.env.traits.pop();
         result.map(|value| (value, final_self))
+    }
+
+    fn call_closure(
+        &mut self,
+        closure: &FunctionValue,
+        values: Vec<Value>,
+        line: usize,
+    ) -> Result<Value, Error> {
+        let label = match &closure.name {
+            Some(name) => format!("function '{name}'"),
+            None => "lambda".to_string(),
+        };
+        let function = Function {
+            name: closure.name.clone(),
+            type_params: closure.type_params.clone(),
+            params: closure.params.clone(),
+            return_type: closure.return_type.clone(),
+            body: closure.body.clone(),
+            file: closure.file.clone(),
+            env: Some(closure.env.clone()),
+        };
+        self.call_function_object(&label, &function, values, line)
+            .map(|(val, _)| val)
+    }
+
+    fn call_builtin_target(
+        &mut self,
+        receiver: &str,
+        method: &str,
+        values: &[Value],
+        line: usize,
+    ) -> Result<Value, Error> {
+        if receiver == "time" && method == "measure" {
+            if values.len() != 1 {
+                return Err(Error::new(line, "time.measure() takes 1 argument (callable)"));
+            }
+            let Value::Function(func) = &values[0] else {
+                return Err(Error::new(
+                    line,
+                    format!(
+                        "time.measure() requires a function, got {}",
+                        values[0].type_name()
+                    ),
+                ));
+            };
+            let start = Instant::now();
+            self.call_closure(func, Vec::new(), line)?;
+            let elapsed = start.elapsed().as_secs_f64();
+            return Ok(Value::Float(elapsed));
+        }
+
+        call_builtin(receiver, method, values, line)
     }
 
     fn check_type_bounds(
@@ -2933,9 +3429,13 @@ fn range_contains(start: i64, end: i64, inclusive: bool, value: i64) -> bool {
 fn call_builtin(receiver: &str, method: &str, args: &[Value], line: usize) -> Result<Value, Error> {
     match receiver {
         "console" => call_console(method, args, line),
+        "gl" => crate::graphics::call_gl(method, args, line),
+        "vk" => crate::graphics::call_vk(method, args, line),
+        "time" => call_time(method, args, line),
+        "system" => call_system(method, args, line),
         _ => Err(Error::new(
             line,
-            format!("unknown call target '{receiver}' (only 'console' is implemented so far)"),
+            format!("unknown call target '{receiver}' (available: console, gl, vk, time, system)"),
         )),
     }
 }
@@ -3015,6 +3515,304 @@ fn clear_screen(line: usize) -> Result<(), Error> {
     io::stdout()
         .flush()
         .map_err(|e| Error::new(line, format!("couldn't clear the screen: {e}")))
+}
+
+const TIME_METHODS: &str = "time.now, time.timestamp, time.sleep, time.format, time.parse, time.delta";
+
+fn call_time(method: &str, args: &[Value], line: usize) -> Result<Value, Error> {
+    match method {
+        "now" => {
+            if !args.is_empty() {
+                return Err(Error::new(
+                    line,
+                    format!("time.now() takes 0 arguments, but {} given", args.len()),
+                ));
+            }
+            let secs = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
+            Ok(Value::Text(format_epoch_utc(secs)))
+        }
+        "timestamp" => {
+            if !args.is_empty() {
+                return Err(Error::new(
+                    line,
+                    format!("time.timestamp() takes 0 arguments, but {} given", args.len()),
+                ));
+            }
+            let duration = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default();
+            Ok(Value::Float(duration.as_secs_f64()))
+        }
+        "sleep" => {
+            if args.len() != 1 {
+                return Err(Error::new(
+                    line,
+                    format!("time.sleep() takes 1 argument (seconds), but {} given", args.len()),
+                ));
+            }
+            let secs = match &args[0] {
+                Value::Int(i) => *i as f64,
+                Value::Float(f) => *f,
+                other => {
+                    return Err(Error::new(
+                        line,
+                        format!("time.sleep() expects a number, got {}", other.type_name()),
+                    ));
+                }
+            };
+            if secs > 0.0 {
+                std::thread::sleep(Duration::from_secs_f64(secs));
+            }
+            Ok(Value::None)
+        }
+        "format" => {
+            let secs = match args.len() {
+                0 => SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs(),
+                1 => match &args[0] {
+                    Value::Int(i) => *i as u64,
+                    Value::Float(f) => *f as u64,
+                    other => {
+                        return Err(Error::new(
+                            line,
+                            format!("time.format() expects a timestamp number, got {}", other.type_name()),
+                        ));
+                    }
+                },
+                _ => {
+                    return Err(Error::new(
+                        line,
+                        format!("time.format() takes at most 1 argument, but {} given", args.len()),
+                    ));
+                }
+            };
+            Ok(Value::Text(format_epoch_utc(secs)))
+        }
+        "parse" => {
+            if args.len() != 1 {
+                return Err(Error::new(
+                    line,
+                    format!("time.parse() takes 1 argument, but {} given", args.len()),
+                ));
+            }
+            let text = match &args[0] {
+                Value::Text(t) => t.as_str(),
+                other => {
+                    return Err(Error::new(
+                        line,
+                        format!("time.parse() expects a string, got {}", other.type_name()),
+                    ));
+                }
+            };
+            parse_iso_utc(text, line).map(Value::Float)
+        }
+        "delta" => {
+            if !args.is_empty() {
+                return Err(Error::new(
+                    line,
+                    format!("time.delta() takes 0 arguments, but {} given", args.len()),
+                ));
+            }
+            Ok(Value::Float(0.0))
+        }
+        _ => Err(Error::new(
+            line,
+            format!("unknown time method 'time.{method}' (available: {TIME_METHODS})"),
+        )),
+    }
+}
+
+fn format_epoch_utc(secs: u64) -> String {
+    let days = (secs / 86400) as i64;
+    let rem_secs = (secs % 86400) as u32;
+    let hours = rem_secs / 3600;
+    let minutes = (rem_secs % 3600) / 60;
+    let seconds = rem_secs % 60;
+
+    let z = days + 719468;
+    let era = (if z >= 0 { z } else { z - 146096 }) / 146097;
+    let doe = (z - era * 146097) as u32;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe as i64 + era * 400 + if m <= 2 { 1 } else { 0 };
+    format!("{y:04}-{m:02}-{d:02}T{hours:02}:{minutes:02}:{seconds:02}Z")
+}
+
+fn parse_iso_utc(s: &str, line: usize) -> Result<f64, Error> {
+    let clean = s.trim().trim_end_matches('Z');
+    let (date_part, time_part) = if let Some((d, t)) = clean.split_once('T') {
+        (d, Some(t))
+    } else if let Some((d, t)) = clean.split_once(' ') {
+        (d, Some(t))
+    } else {
+        (clean, None)
+    };
+    let date_parts: Vec<&str> = date_part.split('-').collect();
+    if date_parts.len() != 3 {
+        return Err(Error::new(
+            line,
+            format!("invalid date format in time.parse('{s}') (expected YYYY-MM-DD)"),
+        ));
+    }
+    let y: i64 = date_parts[0]
+        .parse()
+        .map_err(|_| Error::new(line, format!("invalid year in time.parse('{s}')")))?;
+    let m: i64 = date_parts[1]
+        .parse()
+        .map_err(|_| Error::new(line, format!("invalid month in time.parse('{s}')")))?;
+    let d: i64 = date_parts[2]
+        .parse()
+        .map_err(|_| Error::new(line, format!("invalid day in time.parse('{s}')")))?;
+    let (h, min, sec): (u64, u64, u64) = if let Some(t) = time_part {
+        let t_parts: Vec<&str> = t.split(':').collect();
+        if t_parts.is_empty() {
+            return Err(Error::new(line, format!("invalid time format in time.parse('{s}')")));
+        }
+        let h = t_parts[0].parse().unwrap_or(0);
+        let min = if t_parts.len() > 1 { t_parts[1].parse().unwrap_or(0) } else { 0 };
+        let sec = if t_parts.len() > 2 { t_parts[2].parse().unwrap_or(0) } else { 0 };
+        (h, min, sec)
+    } else {
+        (0, 0, 0)
+    };
+
+    let y_adj = if m <= 2 { y - 1 } else { y };
+    let era = (if y_adj >= 0 { y_adj } else { y_adj - 399 }) / 400;
+    let yoe = (y_adj - era * 400) as u32;
+    let m_adj = if m > 2 { m - 3 } else { m + 9 };
+    let doy = (153 * m_adj + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy as u32;
+    let days = era * 146097 + doe as i64 - 719468;
+    let total_secs = days * 86400 + (h as i64 * 3600) + (min as i64 * 60) + sec as i64;
+    Ok(total_secs as f64)
+}
+
+const SYSTEM_METHODS: &str =
+    "system.os, system.architecture, system.environment, system.arguments, system.current_dir, system.memory_size, system.exit";
+
+fn call_system(method: &str, args: &[Value], line: usize) -> Result<Value, Error> {
+    match method {
+        "os" => {
+            if !args.is_empty() {
+                return Err(Error::new(
+                    line,
+                    format!("system.os() takes 0 arguments, but {} given", args.len()),
+                ));
+            }
+            Ok(Value::Text(std::env::consts::OS.to_string()))
+        }
+        "architecture" => {
+            if !args.is_empty() {
+                return Err(Error::new(
+                    line,
+                    format!("system.architecture() takes 0 arguments, but {} given", args.len()),
+                ));
+            }
+            Ok(Value::Text(std::env::consts::ARCH.to_string()))
+        }
+        "environment" => {
+            if args.len() != 1 {
+                return Err(Error::new(
+                    line,
+                    format!("system.environment() takes 1 argument (name), but {} given", args.len()),
+                ));
+            }
+            let name = match &args[0] {
+                Value::Text(t) => t.as_str(),
+                other => {
+                    return Err(Error::new(
+                        line,
+                        format!("system.environment() expects a string, got {}", other.type_name()),
+                    ));
+                }
+            };
+            match std::env::var(name) {
+                Ok(val) => Ok(Value::Text(val)),
+                Err(_) => Ok(Value::None),
+            }
+        }
+        "arguments" => {
+            if !args.is_empty() {
+                return Err(Error::new(
+                    line,
+                    format!("system.arguments() takes 0 arguments, but {} given", args.len()),
+                ));
+            }
+            let items: Vec<Value> = std::env::args().map(Value::Text).collect();
+            Ok(Value::list(items))
+        }
+        "current_dir" => {
+            if !args.is_empty() {
+                return Err(Error::new(
+                    line,
+                    format!("system.current_dir() takes 0 arguments, but {} given", args.len()),
+                ));
+            }
+            let dir = std::env::current_dir()
+                .map_err(|e| Error::new(line, format!("could not get current dir: {e}")))?;
+            Ok(Value::Text(dir.display().to_string()))
+        }
+        "memory_size" => {
+            let bytes = if args.is_empty() {
+                std::mem::size_of::<Value>()
+            } else if args.len() == 1 {
+                estimate_value_size(&args[0])
+            } else {
+                return Err(Error::new(
+                    line,
+                    format!("system.memory_size() takes 0 or 1 argument, but {} given", args.len()),
+                ));
+            };
+            Ok(Value::Int(bytes as i64))
+        }
+        "exit" => {
+            let code = match args.len() {
+                0 => 0,
+                1 => match &args[0] {
+                    Value::Int(i) => *i as i32,
+                    other => {
+                        return Err(Error::new(
+                            line,
+                            format!("system.exit() expects an integer exit code, got {}", other.type_name()),
+                        ));
+                    }
+                },
+                _ => {
+                    return Err(Error::new(
+                        line,
+                        format!("system.exit() takes at most 1 argument, but {} given", args.len()),
+                    ));
+                }
+            };
+            std::process::exit(code);
+        }
+        _ => Err(Error::new(
+            line,
+            format!("unknown system method 'system.{method}' (available: {SYSTEM_METHODS})"),
+        )),
+    }
+}
+
+fn estimate_value_size(val: &Value) -> usize {
+    std::mem::size_of::<Value>()
+        + match val {
+            Value::Text(s) => s.capacity(),
+            Value::List(l) => l.items.borrow().capacity() * std::mem::size_of::<Value>(),
+            Value::Map(m) => {
+                m.capacity() * (std::mem::size_of::<SetItem>() + std::mem::size_of::<Value>())
+            }
+            Value::HashSet(s) => s.capacity() * std::mem::size_of::<SetItem>(),
+            Value::Matrix(m) => m.len() * 64,
+            _ => 0,
+        }
 }
 
 fn require_bool(value: &Value, context: &str, line: usize) -> Result<bool, Error> {
@@ -3415,6 +4213,8 @@ fn convert_to_bool(value: &Value) -> Value {
             inclusive,
         } => range_len(*start, *end, *inclusive) > 0,
         Value::Struct(_) => true,
+        Value::Function(_) => true,
+        Value::Module(_) => true,
         Value::None => false,
     })
 }
@@ -3694,6 +4494,24 @@ fn iterate_pairs(value: &Value, line: usize) -> Result<Vec<Vec<Value>>, Error> {
                     ]
                 })
                 .collect())
+        }
+        Value::List(list) => {
+            let items = list.items.borrow();
+            let mut result = Vec::with_capacity(items.len());
+            for item in items.iter() {
+                if let Value::List(inner) = item {
+                    let inner_items = inner.items.borrow();
+                    if inner_items.len() == 2 {
+                        result.push(vec![inner_items[0].clone(), inner_items[1].clone()]);
+                        continue;
+                    }
+                }
+                return Err(Error::new(
+                    line,
+                    format!("cannot unpack non-pair {} in two-variable for loop", item.type_name()),
+                ));
+            }
+            Ok(result)
         }
         other => Err(Error::new(
             line,
@@ -4051,6 +4869,89 @@ mod tests {
         let env = env_after("x = 1\nx = x + 2\ny = x * 10");
         assert_eq!(env.get_value("x").unwrap(), Value::Int(3));
         assert_eq!(env.get_value("y").unwrap(), Value::Int(30));
+    }
+
+    #[test]
+    fn try_except_catches_raised_errors() {
+        let env = env_after(
+            "caught = None\n\
+             try {\n\
+                 raise \"boom\"\n\
+             } except error {\n\
+                 caught = error\n\
+             }",
+        );
+
+        assert_eq!(
+            env.get_value("caught").unwrap(),
+            Value::Text("boom".to_string())
+        );
+    }
+
+    #[test]
+    fn try_except_catches_builtin_runtime_errors() {
+        let env = env_after(
+            "message = None\n\
+             try {\n\
+                 value = 1 / 0\n\
+             } except error {\n\
+                 message = error\n\
+             }",
+        );
+
+        assert!(
+            env.get_value("message")
+                .unwrap()
+                .to_string()
+                .contains("division by zero")
+        );
+    }
+
+    #[test]
+    fn finally_runs_after_success_and_failure() {
+        let env = env_after(
+            "success = False\n\
+             failure = False\n\
+             try {\n\
+                 x = 1\n\
+             } finally {\n\
+                 success = True\n\
+             }\n\
+             try {\n\
+                 raise \"nope\"\n\
+             } except error {\n\
+                 caught = error\n\
+             } finally {\n\
+                 failure = True\n\
+             }",
+        );
+
+        assert_eq!(env.get_value("success").unwrap(), Value::Bool(true));
+        assert_eq!(env.get_value("failure").unwrap(), Value::Bool(true));
+    }
+
+    #[test]
+    fn finally_runs_when_the_error_is_not_caught() {
+        let mut env = Env::new();
+        let error = run_with_env(
+            &mut env,
+            "cleaned = False\n\
+             try {\n\
+                 raise \"unhandled\"\n\
+             } finally {\n\
+                 cleaned = True\n\
+             }",
+        )
+        .unwrap_err();
+
+        assert_eq!(error.message, "unhandled");
+        assert_eq!(env.get_value("cleaned").unwrap(), Value::Bool(true));
+    }
+
+    #[test]
+    fn raise_requires_text() {
+        let error = error_of("raise 42");
+        assert!(error.message.contains("raise expects text"), "{error}");
     }
 
     #[test]
@@ -6290,5 +7191,261 @@ result = read_value()
                 .is_some_and(|file| file.ends_with("main.dsq")),
             "{error}"
         );
+    }
+
+    #[test]
+    fn closures_and_lexical_scoping() {
+        let env = env_after(
+            r#"
+def make_counter(start) {
+    count = start
+    def increment() {
+        count = count + 1
+        return count
+    }
+    return increment
+}
+
+c1 = make_counter(10)
+c2 = make_counter(100)
+r1 = c1()
+r2 = c1()
+r3 = c2()
+"#,
+        );
+
+        assert_eq!(env.get_value("r1").unwrap(), Value::Int(11));
+        assert_eq!(env.get_value("r2").unwrap(), Value::Int(12));
+        assert_eq!(env.get_value("r3").unwrap(), Value::Int(101));
+    }
+
+    #[test]
+    fn first_class_functions_and_lambdas() {
+        let env = env_after(
+            r#"
+def apply(f, x) {
+    return f(x)
+}
+
+def square(n) {
+    return n * n
+}
+
+res1 = apply(square, 5)
+
+double = lambda x: x * 2
+res2 = apply(double, 7)
+
+ops = [square, double]
+res3 = ops[0](4)
+res4 = ops[1](4)
+"#,
+        );
+
+        assert_eq!(env.get_value("res1").unwrap(), Value::Int(25));
+        assert_eq!(env.get_value("res2").unwrap(), Value::Int(14));
+        assert_eq!(env.get_value("res3").unwrap(), Value::Int(16));
+        assert_eq!(env.get_value("res4").unwrap(), Value::Int(8));
+    }
+
+    #[test]
+    fn namespaced_module_imports() {
+        let (directory, main) = temp_project("namespaced");
+        fs::write(
+            directory.join("math_utils.dsq"),
+            r#"
+PI = 3.14159
+def add(a, b) {
+    return a + b
+}
+"#,
+        )
+        .unwrap();
+        fs::write(
+            &main,
+            r#"
+import "math_utils.dsq" as mu
+val = mu.add(10, 20)
+pi = mu.PI
+"#,
+        )
+        .unwrap();
+
+        let mut env = Env::new();
+        run_file_with_env(&mut env, &main).unwrap();
+
+        assert_eq!(env.get_value("val").unwrap(), Value::Int(30));
+        assert_eq!(env.get_value("pi").unwrap(), Value::Float(3.14159));
+    }
+
+    #[test]
+    fn destructuring_and_tuples() {
+        let env = env_after(
+            r#"
+a, b = 1, 2
+a, b = b, a
+
+[x, y] = [10, 20]
+
+pairs = [[1, 10], [2, 20]]
+sums = []
+for k, v in pairs {
+    sums.append(k + v)
+}
+"#,
+        );
+
+        assert_eq!(env.get_value("a").unwrap(), Value::Int(2));
+        assert_eq!(env.get_value("b").unwrap(), Value::Int(1));
+        assert_eq!(env.get_value("x").unwrap(), Value::Int(10));
+        assert_eq!(env.get_value("y").unwrap(), Value::Int(20));
+        let sums_val = env.get_value("sums").unwrap();
+        if let Value::List(l) = sums_val {
+            assert_eq!(*l.items.borrow(), vec![Value::Int(11), Value::Int(22)]);
+        } else {
+            panic!("expected list");
+        }
+    }
+
+    #[test]
+    fn call_stack_diagnostics_traceback() {
+        let error = error_of(
+            r#"
+def fa() { fb() }
+def fb() { fc() }
+def fc() { 1 / 0 }
+fa()
+"#,
+        );
+
+        let formatted = format!("{error}");
+        assert!(formatted.contains("Traceback (most recent call last):"), "{formatted}");
+        assert!(formatted.contains("in function 'fa'"), "{formatted}");
+        assert!(formatted.contains("in function 'fb'"), "{formatted}");
+        assert!(formatted.contains("in function 'fc'"), "{formatted}");
+        assert!(formatted.contains("division by zero"), "{formatted}");
+    }
+
+    #[test]
+    fn time_and_system_builtins() {
+        let env = env_after(
+            r#"
+now_str = time.now()
+ts = time.timestamp()
+time.sleep(0.001)
+formatted = time.format(1700000000)
+parsed = time.parse("2023-11-14T22:13:20Z")
+
+my_os = system.os()
+my_arch = system.architecture()
+args = system.arguments()
+cd = system.current_dir()
+sz = system.memory_size(100)
+"#,
+        );
+
+        let now_str = env.get_value("now_str").unwrap();
+        assert!(matches!(now_str, Value::Text(s) if s.contains('T') && s.ends_with('Z')));
+
+        let ts = env.get_value("ts").unwrap();
+        assert!(matches!(ts, Value::Float(f) if f > 1_700_000_000.0));
+
+        assert_eq!(
+            env.get_value("formatted").unwrap(),
+            Value::Text("2023-11-14T22:13:20Z".to_string())
+        );
+        assert_eq!(
+            env.get_value("parsed").unwrap(),
+            Value::Float(1700000000.0)
+        );
+
+        let my_os = env.get_value("my_os").unwrap();
+        assert!(matches!(my_os, Value::Text(_)));
+
+        let my_arch = env.get_value("my_arch").unwrap();
+        assert!(matches!(my_arch, Value::Text(_)));
+
+        let args = env.get_value("args").unwrap();
+        assert!(matches!(args, Value::List(_)));
+
+        let cd = env.get_value("cd").unwrap();
+        assert!(matches!(cd, Value::Text(_)));
+
+        let sz = env.get_value("sz").unwrap();
+        assert!(matches!(sz, Value::Int(n) if n > 0));
+    }
+
+    #[test]
+    fn uniform_function_call_syntax() {
+        let env = env_after(
+            r#"
+def funccall(x, thingy) {
+    return x * 10 + thingy
+}
+
+arg1 = 5
+res1 = arg1.funccall(3)
+
+def add(a, b) { a + b }
+def mul(a, b) { a * b }
+res2 = 3.add(2).mul(4)
+
+mul_lambda = lambda a, b: a * b
+res3 = 6.mul_lambda(7)
+
+list_len = [10, 20, 30].len()
+str_val = 123.str()
+int_val = "456".int()
+
+struct Point { x y }
+def shift_x(self, delta) {
+    self.x = self.x + delta
+}
+pt = Point(10, 20)
+pt.shift_x(5)
+pt_x = pt.x
+
+# UFCS with standard library functions
+import "data"
+processed = [1, 2, 3, 4, 5].filter(lambda n: n > 2).map(lambda n: n * 10)
+"#,
+        );
+
+        assert_eq!(env.get_value("res1").unwrap(), Value::Int(53));
+        assert_eq!(env.get_value("res2").unwrap(), Value::Int(20)); // (3 + 2) * 4 = 20
+        assert_eq!(env.get_value("res3").unwrap(), Value::Int(42));
+        assert_eq!(env.get_value("list_len").unwrap(), Value::Int(3));
+        assert_eq!(env.get_value("str_val").unwrap(), Value::Text("123".into()));
+        assert_eq!(env.get_value("int_val").unwrap(), Value::Int(456));
+        assert_eq!(env.get_value("pt_x").unwrap(), Value::Int(15));
+
+        let processed = env.get_value("processed").unwrap();
+        if let Value::List(l) = processed {
+            assert_eq!(
+                *l.items.borrow(),
+                vec![Value::Int(30), Value::Int(40), Value::Int(50)]
+            );
+        } else {
+            panic!("expected list");
+        }
+    }
+
+    #[test]
+    fn automatic_module_namespace_import() {
+        let env = env_after(
+            r#"
+import "math"
+
+val_namespaced = math.abs(-1)
+val_free = abs(-2)
+val_ufcs = (-3).abs()
+val_pi = math.PI
+"#,
+        );
+
+        assert_eq!(env.get_value("val_namespaced").unwrap(), Value::Int(1));
+        assert_eq!(env.get_value("val_free").unwrap(), Value::Int(2));
+        assert_eq!(env.get_value("val_ufcs").unwrap(), Value::Int(3));
+        assert_eq!(env.get_value("val_pi").unwrap(), Value::Float(3.141592653589793));
     }
 }

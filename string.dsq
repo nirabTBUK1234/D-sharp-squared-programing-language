@@ -1,0 +1,293 @@
+alphanumeric_characters = [
+    'a',
+    'b',
+    'c',
+    'd',
+    'e',
+    'f',
+    'g',
+    'h',
+    'i',
+    'j',
+    'k',
+    'l',
+    'm',
+    'n',
+    'o',
+    'p',
+    'q',
+    'r',
+    's',
+    't',
+    'u',
+    'v',
+    'w',
+    'x',
+    'y',
+    'z',
+    'A',
+    'B',
+    'C',
+    'D',
+    'E',
+    'F',
+    'G',
+    'H',
+    'I',
+    'J',
+    'K',
+    'L',
+    'M',
+    'N',
+    'O',
+    'P',
+    'Q',
+    'R',
+    'S',
+    'T',
+    'U',
+    'V',
+    'W',
+    'X',
+    'Y',
+    'Z',
+    '0',
+    '1',
+    '2',
+    '3',
+    '4',
+    '5',
+    '6',
+    '7',
+    '8',
+    '9'
+]
+
+
+capital_letters = [
+    'A',
+    'B',
+    'C',
+    'D',
+    'E',
+    'F',
+    'G',
+    'H',
+    'I',
+    'J',
+    'K',
+    'L',
+    'M',
+    'N',
+    'O',
+    'P',
+    'Q',
+    'R',
+    'S',
+    'T',
+    'U',
+    'V',
+    'W',
+    'X',
+    'Y',
+    'Z'
+]
+
+small_letters = [
+    'a',
+    'b',
+    'c',
+    'd',
+    'e',
+    'f',
+    'g',
+    'h',
+    'i',
+    'j',
+    'k',
+    'l',
+    'm',
+    'n',
+    'o',
+    'p',
+    'q',
+    'r',
+    's',
+    't',
+    'u',
+    'v',
+    'w',
+    'x',
+    'y',
+    'z'
+]
+
+def lower(input:string) -> string{
+    result = ""
+    for char in input{
+        if char in capital_letters{
+            index = capital_letters.index(char)
+            result += small_letters[index]
+        } else {
+            result += char
+        }
+    }
+    return result
+}
+
+def upper(input:string) -> string{
+    result = ""
+    for char in input{
+        if char in small_letters{
+            index = small_letters.index(char)
+            result += capital_letters[index]
+        } else {
+            result += char
+        }
+    }
+    return result
+}
+
+def is_alphanumeric(input:string) -> bool{
+    for char in input{
+        if char not in alphanumeric_characters{
+            return false
+        }
+    }
+    return true
+}
+
+def is_alpha(input:string) -> bool{
+    for char in input{
+        if char not in capital_letters and char not in small_letters{
+            return false
+        }
+    }
+    return true
+}
+
+def is_numeric(input:string) -> bool{
+    for char in input{
+        if char not in ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9']{
+            return false
+        }
+    }
+    return true
+}
+
+def is_lower(input:string) -> bool{
+    for char in input{
+        if char in capital_letters{
+            return false
+        }
+    }
+    return true
+}
+
+def is_upper(input:string) -> bool{
+    for char in input{
+        if char in small_letters{
+            return false
+        }
+    }
+    return true
+}
+
+def find(input:string, substring:string) -> int{
+    input_length = len(input)
+    substring_length = len(substring)
+    for i in range(0, input_length - substring_length + 1){
+        if input[i:i+substring_length] == substring{
+            return i
+        }
+    }
+    return -1
+}
+
+def replace(input:string, old_substring:string, new_substring:string) -> string{
+    result = ""
+    i = 0
+    input_length = len(input)
+    old_substring_length = len(old_substring)
+    while i < input_length{
+        if input[i:i+old_substring_length] == old_substring{
+            result += new_substring
+            i += old_substring_length
+        } else {
+            result += input[i]
+            i += 1
+        }
+    }
+    return result
+}
+
+def split(input:string, delimiter:string) -> list<string>{
+    result = []
+    current = ""
+    input_length = len(input)
+    delimiter_length = len(delimiter)
+    i = 0
+    while i < input_length{
+        if input[i:i+delimiter_length] == delimiter{
+            result.append(current)
+            current = ""@
+            i += delimiter_length
+        } else {
+            current += input[i]
+            i += 1
+        }
+    }
+    result.append(current)
+    return result
+}
+
+
+test "lowercase conversion"{
+    asserteq!(lower("Hello World!"), "hello world!")
+
+}
+
+test "uppercase conversion"{
+    asserteq!(upper("Hello World!"), "HELLO WORLD!")
+}
+
+test "alphanumeric check"{
+    asserteq!(is_alphanumeric("Hello123"), true)
+    asserteq!(is_alphanumeric("Hello 123"), false)
+}
+
+test "alpha check"{
+    asserteq!(is_alpha("Hello"), true)
+    asserteq!(is_alpha("Hello123"), false)
+}
+
+test "numeric check"{
+    asserteq!(is_numeric("12345"), true)
+    asserteq!(is_numeric("123a45"), false)
+}
+
+test "lowercase check"{
+    asserteq!(is_lower("hello"), true)
+    asserteq!(is_lower("Hello"), false)
+}
+
+test "uppercase check"{
+    asserteq!(is_upper("HELLO"), true)
+    asserteq!(is_upper("Hello"), false)
+}
+
+test "find substring"{
+    asserteq!(find("Hello World", "World"), 6)
+    asserteq!(find("Hello World", "world"), -1)
+}
+
+test "replace substring"{
+    asserteq!(replace("Hello World", "World", "Universe"), "Hello Universe")
+    asserteq!(replace("Hello World", "world", "Universe"), "Hello World")
+}
+
+test "split string"{
+    asserteq!(split("Hello,World,This,Is,A,Test", ","), ["Hello", "World", "This", "Is", "A", "Test"])
+    asserteq!(split("Hello World This Is A Test", " "), ["Hello", "World", "This", "Is", "A", "Test"])
+}
+

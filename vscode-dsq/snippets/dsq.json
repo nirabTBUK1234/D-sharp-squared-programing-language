@@ -1,0 +1,42 @@
+{
+  "Function": {
+    "prefix": "def",
+    "body": ["def ${1:name}(${2:params}) {", "    $0", "}"],
+    "description": "Declare a function"
+  },
+  "Typed function": {
+    "prefix": "deft",
+    "body": ["def ${1:name}(${2:value}: ${3:Int}) -> ${4:Int} {", "    $0", "}"],
+    "description": "Declare a function with parameter and return types"
+  },
+  "If / else": {
+    "prefix": "if",
+    "body": ["if ${1:condition} {", "    $2", "} else {", "    $0", "}"],
+    "description": "If/else block"
+  },
+  "For loop": {
+    "prefix": "for",
+    "body": ["for ${1:item} in ${2:items} {", "    $0", "}"],
+    "description": "For loop"
+  },
+  "Test": {
+    "prefix": "test",
+    "body": ["test \"${1:description}\" {", "    $0", "}"],
+    "description": "Declare a test block"
+  },
+  "Struct": {
+    "prefix": "struct",
+    "body": ["struct ${1:Name} {", "    ${2:field} = ${3:default}", "}"],
+    "description": "Declare a struct"
+  },
+  "Try / except": {
+    "prefix": "try",
+    "body": ["try {", "    ${1:work}", "} except ${2:error} {", "    $0", "}"],
+    "description": "Catch a runtime error"
+  },
+  "Print formatted": {
+    "prefix": "println",
+    "body": ["println!(\"${1:{}}\", ${2:value})"],
+    "description": "Print a formatted line"
+  }
+}

@@ -1,0 +1,38 @@
+def os() {
+    return system.os()
+}
+
+def arch() {
+    return system.architecture()
+}
+
+def env(name) {
+    return system.environment(name)
+}
+
+def args() {
+    return system.arguments()
+}
+
+def cwd() {
+    return system.current_dir()
+}
+
+def memory_size(val) {
+    return system.memory_size(val)
+}
+
+def exit(code: Int) {
+    return system.exit(code)
+}
+
+test "system_module" {
+    o = os()
+    a = arch()
+    assert(len(o) > 0)
+    assert(len(a) > 0)
+    d = cwd()
+    assert(len(d) > 0)
+    sz = memory_size(42)
+    assert(sz > 0)
+}

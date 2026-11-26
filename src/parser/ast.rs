@@ -72,6 +72,7 @@ pub enum Callee {
         receiver: Box<Expr>,
         method: String,
     },
+    Expr(Box<Expr>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -126,6 +127,10 @@ pub enum Expr {
         left: Box<Expr>,
         right: Box<Expr>,
     },
+    Lambda {
+        params: Vec<Parameter>,
+        body: Vec<Stmt>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -133,6 +138,10 @@ pub enum StmtKind {
     /// `name = value`: creates the name, or updates the nearest existing one.
     Assign {
         name: String,
+        value: Expr,
+    },
+    DestructureAssign {
+        targets: Vec<Expr>,
         value: Expr,
     },
     IndexAssign {
@@ -192,6 +201,16 @@ pub enum StmtKind {
         name: String,
         body: Vec<Stmt>,
     },
+    /// `try { ... } except name { ... } finally { ... }`. The `except` and
+    /// `finally` parts are each optional, but at least one must be present.
+    Try {
+        body: Vec<Stmt>,
+        error_name: Option<String>,
+        handler: Option<Vec<Stmt>>,
+        finally: Option<Vec<Stmt>>,
+    },
+    /// `raise "message"`: aborts with a catchable runtime error.
+    Raise(Expr),
     Return(Option<Expr>),
     If {
         condition: Expr,
@@ -218,6 +237,12 @@ pub enum StmtKind {
     /// Statements produced by an `import`. The runtime executes this file at
     /// most once, and labels any error from it with `file`.
     SourceFile {
+        file: String,
+        key: String,
+        statements: Vec<Stmt>,
+    },
+    ModuleImport {
+        alias: String,
         file: String,
         key: String,
         statements: Vec<Stmt>,

@@ -1,5 +1,13 @@
 use std::fmt;
 
+/// A single entry in the call stack for diagnostics / tracebacks.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StackFrame {
+    pub name: String,
+    pub file: Option<String>,
+    pub line: usize,
+}
+
 /// An error tied to the source line that caused it, so messages can tell the
 /// user *where* things went wrong.
 #[derive(Clone, Debug, PartialEq)]
@@ -8,6 +16,7 @@ pub struct Error {
     pub file: Option<String>,
     pub line: usize,
     pub message: String,
+    pub call_stack: Vec<StackFrame>,
 }
 
 impl Error {
@@ -16,6 +25,7 @@ impl Error {
             file: None,
             line,
             message: message.into(),
+            call_stack: Vec::new(),
         }
     }
 
@@ -26,10 +36,24 @@ impl Error {
         }
         self
     }
+
+    pub fn with_call_stack(mut self, stack: Vec<StackFrame>) -> Self {
+        if self.call_stack.is_empty() {
+            self.call_stack = stack;
+        }
+        self
+    }
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if !self.call_stack.is_empty() {
+            writeln!(f, "Traceback (most recent call last):")?;
+            for frame in &self.call_stack {
+                let file = frame.file.as_deref().unwrap_or("<unknown>");
+                writeln!(f, "  File \"{}\", line {}, in {}", file, frame.line, frame.name)?;
+            }
+        }
         match &self.file {
             Some(file) => write!(f, "{file}:line {}: {}", self.line, self.message),
             None => write!(f, "line {}: {}", self.line, self.message),

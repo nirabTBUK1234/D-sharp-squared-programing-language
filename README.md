@@ -9,13 +9,29 @@ recursive-descent parser, functions with defaults and recursion, loops,
 hashsets, hashmaps, matrices, Python-style lists, type-enforced lists,
 Rust-style formatted output, return type annotations, built-in test blocks and
 assertions, structs with `impl` methods, traits and trait-bounded functions,
-token macros, multifile imports, console built-ins, and a REPL.
+token macros, multifile imports, console and file built-ins, value
+conversions, Rust-style ranges, union type annotations, recoverable errors,
+desktop graphics, and a REPL.
 
-It is still an early prototype: no namespaced modules, `match`/enums, or
-closures yet — see [Roadmap](#roadmap) and [Known limitations](#known-limitations).
+It is still in active development: `match`/enums and concurrency are on the roadmap — see [Roadmap](#roadmap) and [Known limitations](#known-limitations).
 
-- **v1.6.0** — current release (2026-11-07): Pythonic `test` blocks and
-  `assert` / `assert_eq` / `assert_ne` helpers, run with `--test`.
+- **v1.10.0** — current release (2026-11-21): lexical scoping, closures,
+  first-class functions, lambdas (`lambda x: expr`), namespaced imports
+  (`import ... as alias`), Uniform Function Call Syntax (`arg1.func(...)`),
+  destructuring assignment (`a, b = 1, 2`), call-stack traceback diagnostics,
+  `time.*` and `system.*` built-ins, and pure D#² standard libraries (`lib/math`,
+  `lib/data`, `lib/query`, `lib/matrix`, `lib/time`, `lib/system`).
+- **v1.9.0** — previous release (2026-11-20): recoverable runtime errors with
+  `try`/`except`/`finally` and `raise`.
+- **v1.8.0** — desktop graphics through `gl.*`
+  (OpenGL 3.3 core with shaders, buffers, vertex arrays, draws, and uniforms)
+  and `vk.*` (Vulkan window, swapchain, clear, and present).
+- **v1.7.0** — value conversions for every built-in type, `file(path)` objects,
+  Rust-style ranges, union type annotations, aliases `=<`/`=>`, and the `**`
+  exponentiation operator (2026-11-18). Also includes the test-branch sync
+  automation.
+- **v1.6.0** — Pythonic `test` blocks and
+  `assert` / `assert_eq` / `assert_ne` helpers, run with `--test` (2026-11-07).
 - **v1.5.0** — return type annotations with
   `-> Type` on functions and methods, including generic and `List[...]` returns
   (2026-11-07).
@@ -30,12 +46,21 @@ closures yet — see [Roadmap](#roadmap) and [Known limitations](#known-limitati
   macros (2026-11-02).
 - **v1.1.0** — collection syntax release (2026-11-01): `hashSet(...)`, `{...}`
   hashmaps with `[ ]` indexing, text indexing, and `mat{...}`-only matrices.
-- **v1.0.0** — first stable release (2026-11-01); see
-  [CHANGELOG.md](CHANGELOG.md). The earlier tags
-  (`PreReleace1OfV1.0`, `PreReleace2OfV1`) were pre-releases.
-- No external crates (std only)
+- **v1.0.0** — first stable release (2026-11-01): Pythonic keywords with braced
+  blocks, plain assignment, functions, control flow, operators, text escapes,
+  console built-ins, and a persistent REPL; see
+  [CHANGELOG.md](CHANGELOG.md) for the complete list.
+- **Version 1 Pre-release 2** (2026-10-31, tag `PreReleace2OfV1`) — Pythonic
+  rewrite: `x = 1` assignment, expressions and operators, `if`/`elif`/`else`,
+  `while`/`loop`/`for`, `def` functions with defaults and recursion,
+  `True`/`False`/`None`, `#` comments, and braced blocks.
+- **Version 1 Pre-release 1** (2026-10-31, tag `PreReleace1OfV1.0`) — first
+  working interpreter: tokenizer, statement parser, Rust-like `let`/`mut`
+  variables, `hashset`/`matrix` values, console built-ins, and a REPL.
+- Graphics use the `sdl2`, `glow`, and `ash` crates; the interpreter and
+  language runtime otherwise use the Rust standard library.
 - Rust 2024 edition (Rust 1.85+)
-- Source: <https://github.com/nirabTBUK1234/D-sharp-squared-programing-language>
+- Source: <https://github.com/AlexTBUK1234/D-sharp-squared-programing-language>
 
 """
 
@@ -173,7 +198,7 @@ Assigning creates the name; there are no declaration keywords:
 ```text
 x = 1
 x = x + 1          # x is now 2
-name = "Nirab"
+name = "Alex"
 del name           # remove it again
 ```
 
@@ -240,6 +265,45 @@ for i in 1..=5 {          # 1, 2, 3, 4, 5 (inclusive)
 
 """
 
+### Recoverable errors
+
+"""
+
+```text
+try {
+    raise "invalid value"
+} except error {
+    println!("caught: {}", error)
+} finally {
+    print("cleanup")
+}
+
+try {
+    print(10 / 0)
+} except error {
+    print(error)
+}
+```
+
+- `raise text` raises a runtime error. The argument must be `Text`; the message
+  is available through the `except` binding.
+- `try { ... } except name { ... }` catches raised errors and built-in runtime
+  failures, including division by zero, failed file operations, bad
+  conversions, and type errors.
+- `try { ... } finally { ... }` runs cleanup code without catching the error.
+  `except` and `finally` may be combined, with `except` first:
+  `try { ... } except name { ... } finally { ... }`.
+- `finally` always runs after success or failure, including uncaught failures
+  and control flow that exits the `try` block with `return`, `break`, or
+  `continue`.
+- The `except` binding is scoped to the handler and does not leak outside it.
+- An error raised in an `except` or `finally` block propagates outward.
+- Catching an error does not undo side effects or assignments made before the
+  failure. Lexing and parsing errors happen before execution and cannot be
+  caught.
+
+"""
+
 ### Functions
 
 """
@@ -266,8 +330,8 @@ def min(input: List[Int]) -> Int {
     lowest
 }
 
-print(greet("Nirab"))          # Hello, Nirab!
-print(greet("Nirab", "?"))     # Hello, Nirab?
+print(greet("Alex"))          # Hello, Alex!
+print(greet("Alex", "?"))     # Hello, Alex?
 print(fact(5))                 # 120
 print(double(4))               # 8
 print(min([4, 1, 9]))          # 1
@@ -591,8 +655,9 @@ print(square(5))
 - Imported files are parsed with the same macro table, so macros defined in an
   imported file are available after the `import`, and macros defined before the
   `import` are available inside the imported file.
-- Imported statements run where the `import` appears, in the current scope.
-  Put imports at the top level; there are no namespaces.
+- `import math` / `import "math"` runs the file in the current scope (making all definitions available directly as free functions and variables) and automatically binds the module stem as a namespace (`math.abs(-1)`).
+- `import "math" as m` imports into an isolated module namespace accessible via `m.<member>`.
+- Both free calls (`abs(-1)`), namespaced calls (`math.abs(-1)`), and Uniform Function Call Syntax (`(-1).abs()`) are supported seamlessly.
 - A file runs at most once per program, even if it is imported more than once.
   Import cycles are rejected at parse time with a `cyclic import` error.
 - Errors from imported files name the file:
@@ -869,10 +934,10 @@ explicit index such as `{0}` or `{1:?}` selects an argument. Escapes `{{` and
 `}}` produce literal braces.
 
 ```text
-name = "Nirab"
+name = "Alex"
 scores = [91, 88, 95]
 
-println!("Hello, {}!", name)              # Hello, Nirab!
+println!("Hello, {}!", name)              # Hello, Alex!
 println!("scores: {:?}", scores)          # scores: [91, 88, 95]
 println!("{1} then {0}", "first", "second")  # second then first
 println!("literal braces: {{}}")          # literal braces: {}
@@ -928,6 +993,149 @@ f.delete()
   operations do not need write-back.
 - As with struct methods, a renamed temporary such as
   `file("a.txt").rename("b.txt")` renames the file but the temporary is gone.
+
+"""
+
+### Graphics
+
+"""
+
+`gl` and `vk` open real desktop windows. Both backends use SDL2 for the window
+and event loop; OpenGL uses a 3.3 core context through `glow`, and Vulkan uses
+`ash` with a swapchain and render pass. They are independent, so close one
+before opening the other.
+
+**OpenGL**
+
+For a window that only needs a solid background, `frame` handles event polling,
+clearing, and buffer swapping in one call:
+
+```text
+gl.init("D#2 OpenGL", 800, 600)
+while gl.frame(0.1, 0.1, 0.15) { }
+gl.close()
+```
+
+The optional fourth color value is alpha and defaults to `1.0`. Use the
+lower-level calls below when you need to draw objects.
+
+```text
+gl.init("D#2 OpenGL", 800, 600)
+gl.clearColor(0.1, 0.1, 0.15, 1.0)
+
+vertex = gl.createShader("vertex", "#version 330 core\n\
+layout (location = 0) in vec2 position;\n\
+void main() { gl_Position = vec4(position, 0.0, 1.0); }\n")
+fragment = gl.createShader("fragment", "#version 330 core\n\
+out vec4 color;\n\
+void main() { color = vec4(1.0, 0.5, 0.2, 1.0); }\n")
+
+program = gl.createProgram(vertex, fragment)
+gl.useProgram(program)
+
+vao = gl.createVertexArray()
+gl.bindVertexArray(vao)
+buffer = gl.createBuffer()
+gl.bindBuffer("array", buffer)
+gl.bufferData("array", [-0.5, -0.5, 0.5, -0.5, 0.0, 0.5], "static")
+gl.enableVertexAttribArray(0)
+gl.vertexAttribPointer(0, 2, "float", False, 0, 0)
+
+while not gl.shouldClose() {
+    gl.poll()
+    gl.clear()
+    gl.drawArrays("triangles", 0, 3)
+    gl.present()
+}
+
+gl.deleteBuffer(buffer)
+gl.deleteVertexArray(vao)
+gl.deleteProgram(program)
+gl.deleteShader(vertex)
+gl.deleteShader(fragment)
+gl.close()
+```
+
+Core OpenGL calls:
+
+| Method | Effect |
+|---|---|
+| `gl.init(title, width, height)` | Create the window and OpenGL context |
+| `gl.frame(r, g, b[, a])` | Poll events, clear to a color, swap buffers; returns `False` when closed |
+| `gl.poll()` / `gl.shouldClose()` | Pump events; check whether the window was closed |
+| `gl.present()` | Swap buffers |
+| `gl.close()` | Destroy the window and context |
+| `gl.setTitle(text)` / `gl.size()` | Change the title; read `[width, height]` |
+| `gl.clearColor(r, g, b, a)` | Set the clear colour (0.0–1.0 floats) |
+| `gl.clear(mask)` | Clear `"color"`, `"depth"`, `"stencil"`, or a `"color \| depth"` combination |
+| `gl.viewport(x, y, w, h)` | Set the viewport |
+| `gl.enable(name)` / `gl.disable(name)` / `gl.blendFunc(a, b)` / `gl.depthFunc(fn)` / `gl.cullFace(face)` | Render state |
+| `gl.getError()` / `gl.errorName(code)` | Read the last GL error |
+| `gl.getString("vendor" \| "renderer" \| "version" \| "glsl")` | Driver information |
+| `gl.createShader(stage, source)` | Compile `"vertex"` or `"fragment"` GLSL; returns a handle |
+| `gl.createProgram(vertex, fragment)` | Link two shader handles; returns a program handle |
+| `gl.useProgram(handle)` | Bind a program |
+| `gl.createBuffer()` / `gl.createVertexArray()` | Allocate GL objects; return Int handles |
+| `gl.bindBuffer(target, handle)` | `target` is `"array"`, `"element"`, or `"uniform"` |
+| `gl.bufferData(target, numbers, usage, type)` | Upload `f32`, `u32`, `i32`, `u16`, or `u8` data; `usage` is `"static"`, `"dynamic"`, or `"stream"` |
+| `gl.bindVertexArray(handle)` / `gl.enableVertexAttribArray(index)` | Bind a VAO and enable attributes |
+| `gl.vertexAttribPointer(index, size, type, normalized, stride, offset)` | Describe an attribute |
+| `gl.drawArrays(mode, first, count)` / `gl.drawElements(mode, count, type, offset)` | Draw; modes include `"triangles"`, `"lines"`, and `"points"` |
+| `gl.getUniformLocation(program, name)` | Look up a uniform |
+| `gl.uniform1f` … `gl.uniform4f` / `gl.uniform1i` | Set scalar and vector uniforms |
+| `gl.uniformMatrix4fv(location, values)` | Upload a list of 16 floats |
+
+Every object-returning call returns an `Int` handle. Delete objects with the
+matching `gl.deleteShader`, `gl.deleteProgram`, `gl.deleteBuffer`, or
+`gl.deleteVertexArray` call.
+
+**Vulkan**
+
+The same one-call loop works for a cleared Vulkan window:
+
+```text
+vk.init("D#2 Vulkan", 800, 600)
+while vk.frame(0.1, 0.2, 0.35) { }
+vk.close()
+```
+
+The optional fourth color value is alpha and defaults to `1.0`.
+
+```text
+vk.init("D#2 Vulkan", 800, 600)
+vk.clearColor(0.1, 0.2, 0.35, 1.0)
+print(vk.deviceName())
+print(vk.apiVersion())
+
+while not vk.shouldClose() {
+    vk.poll()
+    vk.present()
+}
+
+vk.close()
+```
+
+| Method | Effect |
+|---|---|
+| `vk.init(title, width, height)` | Create the window, instance, device, swapchain, and render pass |
+| `vk.frame(r, g, b[, a])` | Poll events, clear to a color, present; returns `False` when closed |
+| `vk.poll()` / `vk.shouldClose()` | Pump events; check whether the window was closed |
+| `vk.present()` / `vk.clear()` | Clear to the current colour and present the frame |
+| `vk.clearColor(r, g, b, a)` | Set the clear colour |
+| `vk.setTitle(text)` / `vk.size()` | Change the title; read `[width, height]` |
+| `vk.deviceName()` / `vk.apiVersion()` | Selected GPU and Vulkan version |
+| `vk.waitIdle()` | Wait for GPU work to finish |
+| `vk.close()` | Destroy all Vulkan objects and the window |
+
+The Vulkan backend currently renders a cleared frame. Raw pipeline, shader
+module, buffer, and draw calls are listed as `TODO` in
+`src/builtin_functions.json`; the OpenGL backend is the complete drawing path
+today.
+
+Graphics calls need a desktop session (`DISPLAY` or `WAYLAND_DISPLAY`) plus the
+SDL2, OpenGL, and Vulkan runtime libraries. Each backend allows one open window
+at a time. A script error leaves the window open until the process exits, so
+close windows explicitly when you are done.
 
 """
 
@@ -1007,6 +1215,7 @@ The REPL prints the same format and keeps going.
 | `src/parser/ast.rs` | Expression/statement tree |
 | `src/parser/parsers.rs` | Recursive-descent parser (precedence climbing) |
 | `src/runner/run.rs` | Environments, interpreter, built-ins, REPL |
+| `src/graphics.rs` | `gl.*` OpenGL (SDL2 + glow) and `vk.*` Vulkan (SDL2 + ash) backends |
 | `src/value.rs` | `Value` / `SetItem` types and display rules |
 | `src/builtin_functions.json` | Planned keyword/built-in → Rust mapping, each entry marked `DONE` or `TODO` |
 | `.githooks/` | Versioned git hooks that sync `HEAD` to `origin/test` |
@@ -1037,11 +1246,20 @@ of `DONE` or `TODO` on every entry. Progress:
   `hashSet`, `hashMap`, `Matrix`, and related aliases).
 - Done: file objects from `file(path)` with `read`, `write`, `append`, `delete`,
   `copy`, `rename`, `exists`, `create`, and `size`.
-- Next: `match`/enums, closures/lexical scoping, namespaced modules, then
-  `try`/`except`/`raise`.
-- Built-in methods: `console.*` and `file.*` (plus `print`/`input`) are
-  implemented; the `data`, `collections`, `query`, `matrex`, `time`, `math`,
-  `game`, and `system` groups are not wired up yet.
+- Done: Rust-style ranges (`start..end`, `start..=end`), union type annotations
+  (`Int or Float`), and the `**` exponentiation operator.
+- Done: recoverable runtime errors with `try`/`except`/`finally` and `raise`.
+- Done: desktop graphics through `gl.*` (OpenGL 3.3 core, including shaders,
+  buffers, vertex arrays, draws, and uniforms) and `vk.*` (Vulkan window,
+  swapchain, clear, and present).
+- Done: lexical scoping, closures, first-class functions, and lambdas (`lambda x: expr`).
+- Done: namespaced module imports (`import "..." as alias`) and module members (`alias.member`).
+- Done: Uniform Function Call Syntax (`arg1.func(arg2)` calls `func(arg1, arg2)`).
+- Done: multi-variable destructuring assignment (`a, b = 1, 2`, `a, b = b, a`, `[x, y] = [1, 2]`).
+- Done: call-stack traceback diagnostics on runtime errors.
+- Done: built-in `time.*` and `system.*` primitives.
+- Done: standard libraries written in D#² under `lib/` (`math.dsq`, `data.dsq`, `query.dsq`, `matrix.dsq`, `time.dsq`, `system.dsq`).
+- Next: `match`/enums and pattern matching.
 
 """
 
@@ -1049,11 +1267,8 @@ of `DONE` or `TODO` on every entry. Progress:
 
 """
 
-- No namespaced modules: `import` includes a file's definitions in the current
-  scope. There is no `module.name` access or selective `from ... import ...`.
-  Put imports at the top level; imported files run at most once.
-- No `match`/enums, `try`/`except`, or lambdas. `{...}`
-  is a hashmap literal; `mat{...}` is the matrix type.
+- `match`/enums are not yet implemented. `{...}` is a hashmap literal; `mat{...}` is the matrix type.
+- Destructuring assignment only targets plain variable names (`a, b = 1, 2`), not nested fields.
 - No generic structs or generic methods: type parameters with trait bounds are
   only supported on free functions, and they map to leading value parameters by
   position. Parameter annotations and trait bounds are call-time checks, not
@@ -1063,16 +1278,14 @@ of `DONE` or `TODO` on every entry. Progress:
   one struct; there is no explicit disambiguation syntax.
 - No ownership, borrowing, or static types: this is a dynamic interpreter, so
   Rust's borrow checker has no counterpart here.
-- Functions are dynamically scoped: a called function sees the *caller's*
-  variables. There are no closures and no first-class function values yet.
-- No named/keyword arguments at call sites; defaults are positional. In
-  particular, `list.sort()` has no `key=` or `reverse=` arguments.
-- No list comprehensions, tuple unpacking (`a, b = [1, 2]`), or range objects;
-  build lists with literals, `list(iterable)`, loops, and `append`/`extend`.
+- No list comprehensions; build lists with literals, `list(iterable)`, loops, and `append`/`extend`.
 - Lists support equality and membership, but ordering comparisons such as
   `[1] < [2]` are not implemented.
 - Macros are textual and unhygienic; they only expand in statement position and
   must be invoked with `name$(...)`.
+- The Vulkan backend clears and presents a swapchain image but does not yet
+  expose shader modules, graphics pipelines, buffers, or draw calls. Use
+  `gl.*` for complete drawing today.
 - Struct methods write mutations back only when called on a plain variable;
   nested receivers such as `outer.inner.shift(...)` do not propagate the change.
   List methods mutate shared list references, so `outer[0].append(x)` does work.

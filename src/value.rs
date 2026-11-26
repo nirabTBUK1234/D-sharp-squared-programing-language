@@ -5,6 +5,8 @@ use std::{
     rc::Rc,
 };
 
+use crate::parser::ast::{Parameter, Stmt, TypeParameter};
+
 /// A runtime type description used by parameter annotations and typed lists.
 /// `List` carries an optional element type; bare `List` has `None` and only
 /// checks that the value is a list.
@@ -132,6 +134,8 @@ impl SetItem {
             Value::Map(_) => Err("hashset items cannot be a hashmap".to_string()),
             Value::List(_) => Err("hashset items cannot be a list".to_string()),
             Value::Struct(_) => Err("hashset items cannot be a struct".to_string()),
+            Value::Function(_) => Err("hashset items cannot be a function".to_string()),
+            Value::Module(_) => Err("hashset items cannot be a module".to_string()),
             Value::None => Err("hashset items cannot be None".to_string()),
         }
     }
@@ -173,6 +177,99 @@ fn display_key(key: &str) -> String {
     }
 }
 
+#[derive(Clone, Debug)]
+pub struct Scope {
+    pub parent: Option<Rc<RefCell<Scope>>>,
+    pub bindings: HashMap<String, Value>,
+}
+
+impl Scope {
+    pub fn new(parent: Option<Rc<RefCell<Scope>>>) -> Self {
+        Scope {
+            parent,
+            bindings: HashMap::new(),
+        }
+    }
+
+    pub fn get(&self, name: &str) -> Option<Value> {
+        if let Some(val) = self.bindings.get(name) {
+            return Some(val.clone());
+        }
+        if let Some(parent) = &self.parent {
+            return parent.borrow().get(name);
+        }
+        None
+    }
+
+    pub fn assign(&mut self, name: &str, value: Value) -> bool {
+        if self.bindings.contains_key(name) {
+            self.bindings.insert(name.to_string(), value);
+            return true;
+        }
+        if let Some(parent) = &self.parent {
+            return parent.borrow_mut().assign(name, value);
+        }
+        false
+    }
+
+    pub fn define(&mut self, name: String, value: Value) {
+        self.bindings.insert(name, value);
+    }
+
+    pub fn delete(&mut self, name: &str) -> bool {
+        if self.bindings.remove(name).is_some() {
+            return true;
+        }
+        if let Some(parent) = &self.parent {
+            return parent.borrow_mut().delete(name);
+        }
+        false
+    }
+
+    pub fn find_scope(scope: &Rc<RefCell<Scope>>, name: &str) -> Option<Rc<RefCell<Scope>>> {
+        if scope.borrow().bindings.contains_key(name) {
+            return Some(scope.clone());
+        }
+        let parent = scope.borrow().parent.clone()?;
+        Self::find_scope(&parent, name)
+    }
+}
+
+impl PartialEq for Scope {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct FunctionValue {
+    pub name: Option<String>,
+    pub type_params: Vec<TypeParameter>,
+    pub params: Vec<Parameter>,
+    pub return_type: Option<String>,
+    pub body: Vec<Stmt>,
+    pub file: Option<String>,
+    pub env: Rc<RefCell<Scope>>,
+}
+
+impl PartialEq for FunctionValue {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct ModuleValue {
+    pub name: String,
+    pub exports: RefCell<HashMap<String, Value>>,
+}
+
+impl PartialEq for ModuleValue {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name && *self.exports.borrow() == *other.exports.borrow()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct StructValue {
     pub type_name: String,
@@ -200,6 +297,8 @@ pub enum Value {
     Map(HashMap<SetItem, Value>),
     /// `Point(1, 2)`: a fixed set of named fields, created by `struct`.
     Struct(StructValue),
+    Function(Rc<FunctionValue>),
+    Module(Rc<ModuleValue>),
     /// Python's `None`: the result of a call that only has side effects, and
     /// what a function returns when it falls off the end.
     None,
@@ -226,6 +325,8 @@ impl Value {
             Value::Range { .. } => "range",
             Value::Map(_) => "hashmap",
             Value::Struct(value) => &value.type_name,
+            Value::Function(_) => "function",
+            Value::Module(_) => "module",
             Value::None => "None",
         }
     }
@@ -295,6 +396,11 @@ impl fmt::Display for Value {
                 fields.sort();
                 write!(f, "{}({})", value.type_name, fields.join(", "))
             }
+            Value::Function(func) => match &func.name {
+                Some(name) => write!(f, "<function {name}>"),
+                None => write!(f, "<function <anonymous>>"),
+            },
+            Value::Module(module) => write!(f, "<module '{}'>", module.name),
             Value::None => write!(f, "None"),
         }
     }

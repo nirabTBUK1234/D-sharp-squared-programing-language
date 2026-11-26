@@ -1,0 +1,179 @@
+def map(items, func) {
+    result = []
+    for item in items {
+        result.append(func(item))
+    }
+    return result
+}
+
+def filter(items, predicate) {
+    result = []
+    for item in items {
+        if predicate(item) {
+            result.append(item)
+        }
+    }
+    return result
+}
+
+def reduce(items, func, initial) {
+    acc = initial
+    for item in items {
+        acc = func(acc, item)
+    }
+    return acc
+}
+
+def find(items, condition) {
+    for item in items {
+        if condition(item) {
+            return item
+        }
+    }
+    return None
+}
+
+def count(items, target) {
+    c = 0
+    for item in items {
+        if item == target {
+            c = c + 1
+        }
+    }
+    return c
+}
+
+def unique(items) {
+    seen = {}
+    result = []
+    for item in items {
+        if item not in seen {
+            seen[item] = true
+            result.append(item)
+        }
+    }
+    return result
+}
+
+def flatten(items) {
+    result = []
+    for sublist in items {
+        for item in sublist {
+            result.append(item)
+        }
+    }
+    return result
+}
+
+def chunk(items, size: Int) {
+    assert(size > 0, "chunk size must be greater than 0")
+    result = []
+    current = []
+    for item in items {
+        current.append(item)
+        if len(current) == size {
+            result.append(current)
+            current = []
+        }
+    }
+    if len(current) > 0 {
+        result.append(current)
+    }
+    return result
+}
+
+def merge(list1, list2) {
+    result = []
+    for x in list1 {
+        result.append(x)
+    }
+    for y in list2 {
+        result.append(y)
+    }
+    return result
+}
+
+def reverse(items) {
+    result = []
+    idx = len(items) - 1
+    while idx >= 0 {
+        result.append(items[idx])
+        idx = idx - 1
+    }
+    return result
+}
+
+def sort(items) {
+    n = len(items)
+    result = []
+    for item in items {
+        result.append(item)
+    }
+    i = 0
+    while i < n {
+        j = 0
+        while j < n - i - 1 {
+            if result[j] > result[j + 1] {
+                temp = result[j]
+                result[j] = result[j + 1]
+                result[j + 1] = temp
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+    return result
+}
+
+def sort_by(items, key_fn) {
+    n = len(items)
+    result = []
+    for item in items {
+        result.append(item)
+    }
+    i = 0
+    while i < n {
+        j = 0
+        while j < n - i - 1 {
+            if key_fn(result[j]) > key_fn(result[j + 1]) {
+                temp = result[j]
+                result[j] = result[j + 1]
+                result[j + 1] = temp
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+    return result
+}
+
+test "data_higher_order" {
+    nums = [1, 2, 3, 4, 5]
+    doubled = map(nums, lambda x: x * 2)
+    assert_eq(doubled, [2, 4, 6, 8, 10])
+
+    evens = filter(nums, lambda x: x % 2 == 0)
+    assert_eq(evens, [2, 4])
+
+    sum_val = reduce(nums, lambda acc, x: acc + x, 0)
+    assert_eq(sum_val, 15)
+
+    found = find(nums, lambda x: x > 3)
+    assert_eq(found, 4)
+}
+
+test "data_transforms" {
+    items = [1, 2, 2, 3, 1, 4]
+    u = unique(items)
+    assert_eq(u, [1, 2, 3, 4])
+    assert_eq(count(items, 2), 2)
+
+    chunks = chunk([1, 2, 3, 4, 5], 2)
+    assert_eq(chunks, [[1, 2], [3, 4], [5]])
+
+    flat = flatten([[1, 2], [3, 4]])
+    assert_eq(flat, [1, 2, 3, 4])
+
+    sorted_nums = sort([5, 3, 1, 4, 2])
+    assert_eq(sorted_nums, [1, 2, 3, 4, 5])
+}
